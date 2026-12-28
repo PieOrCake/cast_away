@@ -25,7 +25,7 @@
 #include "resources.h"
 
 #define V_MAJOR    0
-#define V_MINOR    9
+#define V_MINOR    10
 #define V_BUILD    0
 #define V_REVISION 0
 #define QA_ID          "QA_CAST_AWAY"
@@ -1432,9 +1432,12 @@ static void RenderFishDetails(int fishIdx) {
     attr("Water",      WaterTypeName(f.water));
     attr("Hole",       f.holeType != HoleWater::Any ? HoleWaterName(f.holeType) : "Any");
     {
-        int rp = GetRecommendedPower(f.map, f.holeType);
-        if (rp > 0) {
-            char buf[16]; snprintf(buf, sizeof(buf), "%d", rp);
+        int lo = 0, hi = 0;
+        if (GetRecommendedPower(f.map, f.holeType, lo, hi)) {
+            const char* where = f.holeType == HoleWater::Any ? " (open water)" : "";
+            char buf[40];
+            if (lo == hi) snprintf(buf, sizeof(buf), "%d%s", lo, where);
+            else          snprintf(buf, sizeof(buf), "%d-%d%s", lo, hi, where);
             attr("Rec. Power", buf);
         }
     }

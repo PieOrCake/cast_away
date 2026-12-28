@@ -322,7 +322,6 @@ const char* GetFishRarity(uint32_t itemId) {
 // ---------------------------------------------------------------------------
 // Recommended Fishing Power per (region, holeType).
 // Sourced from individual fishing-hole-type wiki pages.
-// 0 indicates "no data" — caller should not display the row.
 // ---------------------------------------------------------------------------
 #include <cstring>
 
@@ -330,6 +329,7 @@ struct PowerEntry {
     const char* region;
     HoleWater   hole;
     int         power;
+    int         powerMax = 0; // set when it varies within the region
 };
 static const PowerEntry POWER_TABLE[] = {
     // Core Tyria
@@ -360,15 +360,58 @@ static const PowerEntry POWER_TABLE[] = {
     { "The Echovald Wilds",    HoleWater::Grotto,   300 },
     { "Dragon's End",          HoleWater::Quarry,   300 },
     { "Dragon's End",          HoleWater::Cavern,   350 },
+    { "Seitung Province", HoleWater::Shinota, 0 },
+    // Secrets of the Obscure
+    { "Horn of Maguuma", HoleWater::FracturedChannel, 250 },
+    { "Horn of Maguuma", HoleWater::FracturedLake, 400 },
+    { "Horn of Maguuma", HoleWater::FracturedFreshwater, 500 },
+    { "Horn of Maguuma", HoleWater::FracturedDesert, 550 },
+    { "Horn of Maguuma", HoleWater::Astral, 550 },
+    { "Horn of Maguuma", HoleWater::Spire, 600 },
+    { "Horn of Maguuma", HoleWater::AstralSpire, 550, 600 },
+    { "Inner Nayos", HoleWater::Nayosian, 600 },
+    { "Inner Nayos", HoleWater::Dream, 650 },
+    // Janthir Wilds
+    { "Lowland Shore", HoleWater::FreshBrackish, 550 },
+    { "Lowland Shore", HoleWater::SaltBrackish, 550, 600 },
+    { "Janthir Syntri", HoleWater::FreshBrackish, 600, 650 },
+    { "Janthir Syntri", HoleWater::SaltBrackish, 650 },
+    { "Janthir Syntri", HoleWater::Saltwater, 650 },
+    { "Mistburned Barrens", HoleWater::Freshwater, 550 },
+    { "Mistburned Barrens", HoleWater::BloodstonePond, 550 },
+    // Visions of Eternity
+    { "Castora", HoleWater::Freshwater, 650 },
+    { "Shipwreck Strand", HoleWater::Saltwater, 650 },
+    // Open water (fish with no specific hole)
+    { "Seitung Province", HoleWater::Any, 50 },
+    { "New Kaineng City", HoleWater::Any, 150 },
+    { "The Echovald Wilds", HoleWater::Any, 200 },
+    { "Dragon's End", HoleWater::Any, 250 },
+    { "Kryta", HoleWater::Any, 300 },
+    { "Shiverpeak Mountains", HoleWater::Any, 350 },
+    { "Ascalon", HoleWater::Any, 400 },
+    { "Maguuma Jungle", HoleWater::Any, 450, 500 },
+    { "Ruins of Orr", HoleWater::Any, 600 },
+    { "Crystal Desert", HoleWater::Any, 500 },
+    { "Desert Isles", HoleWater::Any, 550 },
+    { "Ring of Fire", HoleWater::Any, 650, 700 },
+    { "Horn of Maguuma", HoleWater::Any, 450, 550 },
+    { "Inner Nayos", HoleWater::Any, 550 },
+    { "Lowland Shore", HoleWater::Any, 350 },
+    { "Janthir Syntri", HoleWater::Any, 350 },
+    { "Mistburned Barrens", HoleWater::Any, 350 },
+    { "Castora", HoleWater::Any, 350 },
+    { "Shipwreck Strand", HoleWater::Any, 350 },
+    { "Starlit Weald", HoleWater::Any, 350 },
 };
-static const int POWER_TABLE_COUNT = sizeof(POWER_TABLE) / sizeof(POWER_TABLE[0]);
 
-int GetRecommendedPower(const char* fishMap, HoleWater holeType) {
-    if (!fishMap || holeType == HoleWater::Any) return 0;
-    for (int i = 0; i < POWER_TABLE_COUNT; ++i) {
-        if (POWER_TABLE[i].hole == holeType &&
-            strcmp(POWER_TABLE[i].region, fishMap) == 0)
-            return POWER_TABLE[i].power;
+bool GetRecommendedPower(const char* fishMap, HoleWater holeType, int& lo, int& hi) {
+    if (!fishMap) return false;
+    for (const PowerEntry& e : POWER_TABLE) {
+        if (e.hole != holeType || strcmp(e.region, fishMap) != 0) continue;
+        lo = e.power;
+        hi = e.powerMax ? e.powerMax : e.power;
+        return true;
     }
-    return 0;
+    return false;
 }

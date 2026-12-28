@@ -228,7 +228,7 @@ void MapPanel::RenderHoles(ImDrawList* dl, ImVec2 wp, ImVec2 ws,
     for (int i = 0; i < HOLE_LOCATION_COUNT; ++i) {
         const HoleLocation& h = HOLE_LOCATION_TABLE[i];
         if (h.mapId != m_lastMapId) continue;
-        if (filterType != HoleWater::Any && h.water != filterType) continue;
+        if (!HoleMatches(filterType, h.water)) continue;
 
         // game metres -> map inches -> continent coords
         float ix = h.game_x * 39.3701f;
@@ -441,7 +441,7 @@ void MapPanel::Render(int selectedFishIdx, int mumbleMapId, float game_x, float 
                             for (int j = 0; j < HOLE_LOCATION_COUNT; ++j) {
                                 const HoleLocation& hl = HOLE_LOCATION_TABLE[j];
                                 if (hl.mapId != chosenMapId) continue;
-                                if (fish.holeType != HoleWater::Any && hl.water != fish.holeType) continue;
+                                if (!HoleMatches(fish.holeType, hl.water)) continue;
                                 pickX = hl.game_x; pickZ = hl.game_z; havePick = true;
                                 break;
                             }

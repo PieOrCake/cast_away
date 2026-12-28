@@ -3665,6 +3665,151 @@ const HoleLocation HOLE_LOCATION_TABLE[] = {
     {1121u, -314.7770f, 336.3320f, HoleWater::Freshwater},
     {1121u, -219.4830f, 375.9080f, HoleWater::Freshwater},
     {1121u, 41.8248f, 293.9930f, HoleWater::Freshwater},
+    // Secrets of the Obscure and Janthir Wilds: from the wiki's fishing hole pages
+    {1509u, -226.7711f, 133.5023f, HoleWater::DeepTower},
+    {1510u, -265.8403f, 490.5083f, HoleWater::FracturedFreshwater},
+    {1510u, -184.1540f, -332.4513f, HoleWater::FracturedDesert},
+    {1510u, -115.8788f, 71.1037f, HoleWater::FracturedChannel},
+    {1510u, -100.6388f, -420.8432f, HoleWater::FracturedDesert},
+    {1510u, -67.1108f, 435.6443f, HoleWater::FracturedFreshwater},
+    {1510u, -33.5828f, -411.6992f, HoleWater::FracturedDesert},
+    {1510u, 32.8635f, 505.1387f, HoleWater::FracturedFreshwater},
+    {1510u, 158.7337f, 430.3591f, HoleWater::FracturedFreshwater},
+    {1510u, 1068.5734f, 217.4076f, HoleWater::FracturedLake},
+    {1517u, -540.1053f, -106.6799f, HoleWater::Spire},
+    {1517u, -290.1694f, -471.2205f, HoleWater::Astral},
+    {1517u, -198.7295f, 556.5645f, HoleWater::Spire},
+    {1517u, 181.6607f, 124.3583f, HoleWater::Spire},
+    {1517u, 388.2540f, 382.1580f, HoleWater::Astral},
+    {1517u, 525.4749f, -366.9790f, HoleWater::Astral},
+    {1526u, -826.0685f, 50.7797f, HoleWater::DeepWorldClass},
+    {1526u, -92.6591f, 254.2031f, HoleWater::Dream},
+    {1526u, -40.8432f, -59.1312f, HoleWater::Dream},
+    {1526u, -39.6240f, -284.6830f, HoleWater::Dream},
+    {1526u, 357.8350f, 245.6687f, HoleWater::Dream},
+    {1550u, -1052.7786f, 517.5501f, HoleWater::Offshore},
+    {1550u, -1047.2922f, 559.0029f, HoleWater::Offshore},
+    {1550u, -1033.8810f, 263.9567f, HoleWater::Shore},
+    {1550u, -1025.3466f, 655.3196f, HoleWater::Offshore},
+    {1550u, -1021.6890f, 126.7967f, HoleWater::Brackish},
+    {1550u, -1019.8602f, 153.6191f, HoleWater::Brackish},
+    {1550u, -972.3115f, 93.8783f, HoleWater::Brackish},
+    {1550u, -948.5371f, 433.4254f, HoleWater::Shore},
+    {1550u, -932.6875f, 555.9549f, HoleWater::Shore},
+    {1550u, -932.6875f, 677.8748f, HoleWater::Offshore},
+    {1550u, -869.2891f, 154.2287f, HoleWater::Brackish},
+    {1550u, -835.7611f, 154.8383f, HoleWater::Brackish},
+    {1550u, -815.0348f, 137.7695f, HoleWater::Brackish},
+    {1550u, -772.9724f, 696.7724f, HoleWater::Offshore},
+    {1550u, -745.5404f, 603.5037f, HoleWater::Shore},
+    {1550u, -738.8348f, 678.4844f, HoleWater::Offshore},
+    {1550u, -699.2108f, 60.3504f, HoleWater::Brackish},
+    {1550u, -698.6012f, 60.3504f, HoleWater::Brackish},
+    {1550u, -669.3404f, 21.3360f, HoleWater::Brackish},
+    {1550u, -654.7100f, 682.7516f, HoleWater::Offshore},
+    {1550u, -579.7293f, 674.2172f, HoleWater::Offshore},
+    {1550u, -558.3933f, 587.0445f, HoleWater::Shore},
+    {1550u, -525.4749f, 588.2637f, HoleWater::Shore},
+    {1550u, -489.5085f, -38.4048f, HoleWater::Brackish},
+    {1550u, -477.9261f, -89.6112f, HoleWater::Brackish},
+    {1550u, -467.5629f, 704.6972f, HoleWater::Offshore},
+    {1550u, -437.0830f, -119.4815f, HoleWater::Brackish},
+    {1550u, -425.5006f, 707.7452f, HoleWater::Offshore},
+    {1550u, -420.6238f, 610.2093f, HoleWater::Shore},
+    {1550u, -385.2670f, -103.6319f, HoleWater::Brackish},
+    {1550u, -363.3214f, -184.0991f, HoleWater::Brackish},
+    {1550u, -299.9230f, -4.8768f, HoleWater::Brackish},
+    {1550u, -290.7790f, 679.0940f, HoleWater::Offshore},
+    {1550u, -224.3327f, 704.6972f, HoleWater::Offshore},
+    {1550u, -201.1679f, 607.1613f, HoleWater::Shore},
+    {1550u, -112.7759f, 434.0350f, HoleWater::Freshwater},
+    {1550u, -99.9743f, 99.3647f, HoleWater::Brackish},
+    {1550u, -77.4192f, 602.2845f, HoleWater::Shore},
+    {1550u, -67.0560f, 148.1327f, HoleWater::Brackish},
+    {1550u, -56.0832f, 417.5758f, HoleWater::Freshwater},
+    {1550u, -39.0144f, 146.3039f, HoleWater::Brackish},
+    {1550u, 1.2192f, 695.5532f, HoleWater::Offshore},
+    {1550u, 20.1168f, 212.7503f, HoleWater::Freshwater},
+    {1550u, 21.3360f, 254.8127f, HoleWater::Freshwater},
+    {1550u, 23.7744f, 201.1679f, HoleWater::Brackish},
+    {1550u, 24.9936f, 234.6959f, HoleWater::Freshwater},
+    {1550u, 31.0896f, 273.1007f, HoleWater::Brackish},
+    {1550u, 43.2816f, 224.3327f, HoleWater::Brackish},
+    {1550u, 51.8160f, 325.5262f, HoleWater::Brackish},
+    {1550u, 52.4256f, 326.1358f, HoleWater::Brackish},
+    {1550u, 57.9120f, 395.6302f, HoleWater::Brackish},
+    {1550u, 58.5216f, 396.2398f, HoleWater::Brackish},
+    {1550u, 76.2000f, 226.7711f, HoleWater::Brackish},
+    {1550u, 76.8096f, 226.7711f, HoleWater::Brackish},
+    {1550u, 79.8576f, 469.3917f, HoleWater::Brackish},
+    {1550u, 92.0496f, 442.5694f, HoleWater::Brackish},
+    {1550u, 98.7551f, 210.3119f, HoleWater::Brackish},
+    {1550u, 102.4127f, 689.4572f, HoleWater::Offshore},
+    {1550u, 112.1663f, 62.7888f, HoleWater::Brackish},
+    {1550u, 130.4543f, 117.6527f, HoleWater::Brackish},
+    {1550u, 131.0639f, 41.4528f, HoleWater::Brackish},
+    {1550u, 143.2559f, 680.9228f, HoleWater::Offshore},
+    {1550u, 262.1279f, 684.5804f, HoleWater::Offshore},
+    {1550u, 292.6078f, 660.1964f, HoleWater::Offshore},
+    {1550u, 295.0462f, 461.4670f, HoleWater::Brackish},
+    {1550u, 330.4030f, 506.5773f, HoleWater::Brackish},
+    {1550u, 334.6702f, 663.8540f, HoleWater::Offshore},
+    {1550u, 395.0206f, 629.1069f, HoleWater::Shore},
+    {1550u, 424.2814f, 642.5181f, HoleWater::Shore},
+    {1550u, 526.6941f, 321.8686f, HoleWater::Brackish},
+    {1550u, 555.9549f, 605.3325f, HoleWater::Shore},
+    {1550u, 560.8317f, 326.7454f, HoleWater::Brackish},
+    {1550u, 568.7565f, 646.7853f, HoleWater::Shore},
+    {1550u, 580.3389f, 381.6094f, HoleWater::Brackish},
+    {1550u, 581.5581f, 352.3486f, HoleWater::Brackish},
+    {1550u, 597.4077f, 661.4156f, HoleWater::Shore},
+    {1550u, 657.1484f, 410.2606f, HoleWater::Brackish},
+    {1550u, 659.5868f, 440.1310f, HoleWater::Brackish},
+    {1550u, 683.9708f, 462.6862f, HoleWater::Brackish},
+    {1550u, 728.4716f, 698.6012f, HoleWater::Offshore},
+    {1550u, 760.1708f, 674.8268f, HoleWater::Offshore},
+    {1550u, 761.3900f, 596.1885f, HoleWater::Shore},
+    {1550u, 761.9996f, 595.5789f, HoleWater::Shore},
+    {1550u, 801.0140f, 494.3853f, HoleWater::Shore},
+    {1550u, 813.8156f, 439.5214f, HoleWater::Shore},
+    {1550u, 818.6924f, 515.7213f, HoleWater::Shore},
+    {1550u, 822.9596f, 623.6205f, HoleWater::Shore},
+    {1550u, 823.5692f, 705.9164f, HoleWater::Offshore},
+    {1550u, 852.8299f, 602.8941f, HoleWater::Shore},
+    {1550u, 917.4475f, 678.4844f, HoleWater::Offshore},
+    {1550u, 924.7627f, 576.0717f, HoleWater::Shore},
+    {1550u, 952.1947f, 516.3309f, HoleWater::Shore},
+    {1550u, 988.1611f, 688.2380f, HoleWater::Offshore},
+    {1554u, -689.4572f, -465.7341f, HoleWater::Freshwater},
+    {1554u, -686.4092f, -73.1520f, HoleWater::Freshwater},
+    {1554u, -614.4765f, -351.1294f, HoleWater::Freshwater},
+    {1554u, -242.6207f, -727.8620f, HoleWater::Freshwater},
+    {1554u, -8.5344f, 827.2268f, HoleWater::Offshore},
+    {1554u, 31.0896f, 77.4192f, HoleWater::Brackish},
+    {1554u, 132.8927f, 370.0270f, HoleWater::Brackish},
+    {1554u, 175.5647f, -218.2367f, HoleWater::Brackish},
+    {1554u, 214.5791f, -707.7452f, HoleWater::Brackish},
+    {1554u, 215.1887f, 709.5740f, HoleWater::Shore},
+    {1554u, 299.3134f, -796.1372f, HoleWater::Brackish},
+    {1554u, 347.4718f, -503.5293f, HoleWater::Brackish},
+    {1554u, 374.2942f, 795.5276f, HoleWater::Offshore},
+    {1554u, 424.8910f, -774.1916f, HoleWater::Brackish},
+    {1554u, 426.7198f, 644.9565f, HoleWater::Shore},
+    {1554u, 443.7886f, -393.1918f, HoleWater::Brackish},
+    {1554u, 701.6492f, 742.4924f, HoleWater::Offshore},
+    {1554u, 718.7180f, 496.2141f, HoleWater::Shore},
+    {1554u, 782.7260f, -128.0159f, HoleWater::Shore},
+    {1554u, 793.0892f, 315.1630f, HoleWater::Shore},
+    {1554u, 805.2812f, 31.0896f, HoleWater::Shore},
+    {1554u, 861.9739f, 387.7054f, HoleWater::Offshore},
+    {1554u, 865.0219f, -226.7711f, HoleWater::Shore},
+    {1554u, 883.3099f, -335.2798f, HoleWater::Shore},
+    {1575u, -1013.1547f, -637.0317f, HoleWater::Freshwater},
+    {1575u, -1008.2779f, -672.9980f, HoleWater::Freshwater},
+    {1575u, -819.9116f, 613.8669f, HoleWater::Freshwater},
+    {1575u, -818.0828f, 576.6813f, HoleWater::Freshwater},
+    {1575u, -207.2639f, 346.8622f, HoleWater::BloodstonePond},
+    {1575u, -201.1679f, 458.4190f, HoleWater::BloodstonePond},
 };
 const int HOLE_LOCATION_COUNT = sizeof(HOLE_LOCATION_TABLE) / sizeof(HOLE_LOCATION_TABLE[0]);
 
@@ -3679,10 +3824,10 @@ const char* HoleWaterName(HoleWater w) {
         case HoleWater::Freshwater: return "Freshwater";
         case HoleWater::Grotto: return "Grotto";
         case HoleWater::Lake: return "Lake";
-        case HoleWater::Lakeboreal: return "Lakeboreal";
-        case HoleWater::Lakecoastal: return "Lakecoastal";
-        case HoleWater::Lakenoxious: return "Lakenoxious";
-        case HoleWater::Lakeriver: return "Lakeriver";
+        case HoleWater::Lakeboreal: return "Lake / Boreal";
+        case HoleWater::Lakecoastal: return "Lake / Coastal";
+        case HoleWater::Lakenoxious: return "Lake / Noxious";
+        case HoleWater::Lakeriver: return "Lake / River";
         case HoleWater::Noxious: return "Noxious";
         case HoleWater::Offshore: return "Offshore";
         case HoleWater::Polluted: return "Polluted";
@@ -3692,8 +3837,45 @@ const char* HoleWaterName(HoleWater w) {
         case HoleWater::Shinota: return "Shinota";
         case HoleWater::Shore: return "Shore";
         case HoleWater::Volcanic: return "Volcanic";
-        case HoleWater::Volcanicnoxious: return "Volcanicnoxious";
+        case HoleWater::Volcanicnoxious: return "Volcanic / Noxious";
         case HoleWater::Wreckage: return "Wreckage";
+        case HoleWater::FracturedChannel: return "Fractured Channel";
+        case HoleWater::FracturedDesert: return "Fractured Desert";
+        case HoleWater::FracturedFreshwater: return "Fractured Freshwater";
+        case HoleWater::FracturedLake: return "Fractured Lake";
+        case HoleWater::DeepTower: return "Deep Tower";
+        case HoleWater::Astral: return "Astral";
+        case HoleWater::Spire: return "Spire";
+        case HoleWater::Nayosian: return "Nayosian";
+        case HoleWater::Dream: return "Dream";
+        case HoleWater::DeepWorldClass: return "Deep World-Class";
+        case HoleWater::Brackish: return "Brackish";
+        case HoleWater::BloodstonePond: return "Bloodstone Pond";
+        case HoleWater::AstralSpire: return "Astral / Spire";
+        case HoleWater::FreshBrackish: return "Fresh / Brackish";
+        case HoleWater::SaltBrackish: return "Salt / Brackish";
         default: return "Unknown";
+    }
+}
+
+bool HoleMatches(HoleWater want, HoleWater hole) {
+    using H = HoleWater;
+    if (want == H::Any || want == hole) return true;
+    switch (hole) {
+        // Combined hole types
+        case H::Lakeboreal:      return want == H::Lake || want == H::Boreal;
+        case H::Lakecoastal:     return want == H::Lake || want == H::Coastal;
+        case H::Lakenoxious:     return want == H::Lake || want == H::Noxious;
+        case H::Lakeriver:       return want == H::Lake || want == H::River;
+        case H::Volcanicnoxious: return want == H::Volcanic || want == H::Noxious;
+        // Fish that bite at more than one type
+        case H::Astral:
+        case H::Spire:           return want == H::AstralSpire;
+        case H::Freshwater:      return want == H::FreshBrackish;
+        case H::Brackish:        return want == H::FreshBrackish || want == H::SaltBrackish;
+        case H::Saltwater:       return want == H::SaltBrackish;
+        case H::Shore:
+        case H::Offshore:        return want == H::Saltwater || want == H::SaltBrackish;
+        default:                 return false;
     }
 }

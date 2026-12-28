@@ -19,6 +19,17 @@ int main() {
         const bool regionless = !strcmp(f.map, "World") || !strcmp(f.map, "Saltwater");
         if (!regionless && GetRegionMaps(f.map).empty()) { printf("no maps for %s (%s)\n", f.name, f.map); ++s_failures; }
         CHECK(regionless == (BestMapForRegion(f.map, f.holeType) == 0));
+        int lo = 0, hi = 0;
+        CHECK(regionless || GetRecommendedPower(f.map, f.holeType, lo, hi));
+        CHECK(lo <= hi);
+        // A fish that needs a specific hole must have one on the map, except where positions are unknown
+        const bool noPositions = !strcmp(f.map, "Castora") || !strcmp(f.map, "Shipwreck Strand") || f.holeType == HoleWater::Nayosian;
+        if (!regionless && f.holeType != HoleWater::Any && !noPositions) {
+            bool found = false;
+            for (int h = 0; h < HOLE_LOCATION_COUNT && !found; ++h)
+                found = IsMapInRegion(HOLE_LOCATION_TABLE[h].mapId, f.map) && HoleMatches(f.holeType, HOLE_LOCATION_TABLE[h].water);
+            if (!found) { printf("no hole for %s\n", f.name); ++s_failures; }
+        }
         if (f.achievementId == 0) continue;
         CHECK(size.count(f.achievementId) && f.bitIndex < size[f.achievementId]);
         CHECK(slots.insert({f.achievementId, f.bitIndex}).second);
@@ -35,12 +46,18 @@ int main() {
     CHECK(!IsMapInRegion(19, "Kryta"));              // Plains of Ashford
     CHECK(IsMapInRegion(19, "Ascalon"));
     CHECK(!IsMapInRegion(50, "Ruins of Orr"));       // Lion's Arch
-    CHECK(IsMapInRegion(1550, "Janthir"));
+    CHECK(IsMapInRegion(1550, "Lowland Shore") && !IsMapInRegion(1554, "Lowland Shore"));
+    CHECK(IsMapInRegion(1550, "Saltwater") && IsMapInRegion(1554, "Saltwater"));
     CHECK(IsMapInRegion(1575, "Mistburned Barrens"));
     CHECK(!IsMapInRegion(1526, "Mistburned Barrens"));
     CHECK(IsMapInRegion(1633, "Castora"));
     CHECK(IsMapInRegion(1595, "Saltwater") && !IsMapInRegion(1593, "Saltwater"));
     CHECK(IsMapInRegion(1633, "World") && !IsMapInRegion(350, "World")); // not PvP
+
+    // Hole matching
+    CHECK(HoleMatches(HoleWater::River, HoleWater::Lakeriver) && !HoleMatches(HoleWater::Coastal, HoleWater::Lakeriver));
+    CHECK(HoleMatches(HoleWater::SaltBrackish, HoleWater::Shore) && !HoleMatches(HoleWater::SaltBrackish, HoleWater::Freshwater));
+    CHECK(HoleMatches(HoleWater::Any, HoleWater::Dream) && !HoleMatches(HoleWater::Shore, HoleWater::Offshore));
 
     // Phases
     const DayCycle &core = CYCLE_CORE, &cantha = CYCLE_CANTHA;

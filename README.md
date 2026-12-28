@@ -18,7 +18,7 @@ If an LLM creating software upsets you, then perhaps this repo isn't for you. Mo
 ## Features
 
 - **307 fish** — Core through Visions of Eternity.
-- **Interactive map** — 3,660+ fishing holes across 54 maps with GW2 waypoints and player location marker
+- **Interactive map** — 3,800+ fishing holes across 61 maps with GW2 waypoints and player location marker
 - **Smart navigation** — selecting a fish jumps to the map in its region with the most matching holes for that fish's hole type.
 - **"Here" + "Now" filters** — instantly show fish catchable in your current zone, optionally narrowed to the current day/night phase.
 - **Grouped database view** — browse all fish flat or switch to collection groupings, each with a caught/total progress bar.
@@ -60,6 +60,7 @@ MIT
 ## Third-party credits & licenses
 
 - **Fishing-hole coordinates** — sourced from the *All-In-One* marker pack by **[Tekkit's Workshop](https://www.tekkitsworkshop.net/markers/all-in-one-marker-pack)**. The pack itself is free to download and the underlying coordinates are factual game-world data; credit and link are given here in gratitude for the curation effort.
+- **Fish data, and hole coordinates for Secrets of the Obscure and Janthir Wilds** — from the **[Guild Wars 2 Wiki](https://wiki.guildwars2.com/wiki/Fishing)**.
 - **Waypoint and POI metadata** — fetched live from the official **[Guild Wars 2 API](https://wiki.guildwars2.com/wiki/API:Main)** (`/v2/continents/1/floors/*/regions`).
 - **Map tiles** — served by ArenaNet's tile service (`tiles.guildwars2.com`).
 - **Icons** — fish, bait, fillet, bonus-drop, and waypoint icons rendered from `render.guildwars2.com`. All Guild Wars 2 assets &copy; ArenaNet / NCSOFT.

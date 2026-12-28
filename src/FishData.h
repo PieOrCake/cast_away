@@ -99,9 +99,10 @@ const char* GetFishRarity(uint32_t itemId);
 // Repeatable "Avid" achievement matching a collection achievement, 0 if none.
 uint32_t GetAvidAchievementId(uint32_t achievementId);
 
-// Returns the recommended fishing power for a fish given its region (Fish.map)
-// and holeType. 0 = unknown / not displayed.
-int GetRecommendedPower(const char* fishMap, HoleWater holeType);
+// Recommended fishing power for a fish given its region (Fish.map) and holeType;
+// HoleWater::Any gives the open-water value. lo < hi if it varies within the
+// region. Returns false if unknown.
+bool GetRecommendedPower(const char* fishMap, HoleWater holeType, int& lo, int& hi);
 
 struct BaitInfo {
     uint32_t    itemId;

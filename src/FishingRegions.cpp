@@ -44,8 +44,9 @@ const std::vector<Region>& Regions() {
         { "Dragon's End", { 1422, 1490 } },
         // Skywatch Archipelago, The Wizard's Tower, Amnytas, Inner Nayos
         { "Horn of Maguuma", { 1510, 1509, 1517, 1526 } },
-        // Lowland Shore, Janthir Syntri
-        { "Janthir", { 1550, 1554 } },
+        { "Inner Nayos", { 1526 } },
+        { "Lowland Shore", { 1550 } },
+        { "Janthir Syntri", { 1554 } },
         { "Mistburned Barrens", { 1575 } },
         // Shipwreck Strand, Starlit Weald, Eternity's Garden, Leyspring Hollows
         { "Castora", { 1595, 1593, 1622, 1633 } },
@@ -70,11 +71,10 @@ bool IsRegionless(const char* region) {
 }
 
 // Maps with saltwater fishing: any map with a known saltwater-type hole, plus
-// newer maps (Lowland Shore, Janthir Syntri, Shipwreck Strand) whose holes are
-// not in HOLE_LOCATION_TABLE yet.
+// Shipwreck Strand, whose holes are not in HOLE_LOCATION_TABLE yet.
 const std::vector<uint32_t>& SaltwaterMaps() {
     static const std::vector<uint32_t> maps = [] {
-        std::vector<uint32_t> out = { 1550, 1554, 1595 };
+        std::vector<uint32_t> out = { 1595 };
         for (int i = 0; i < HOLE_LOCATION_COUNT; ++i) {
             const HoleLocation& h = HOLE_LOCATION_TABLE[i];
             const bool salt = h.water == HoleWater::Saltwater || h.water == HoleWater::Coastal ||
@@ -126,7 +126,7 @@ uint32_t BestMapForRegion(const char* region, HoleWater want) {
         int count = 0;
         for (int i = 0; i < HOLE_LOCATION_COUNT; ++i) {
             const HoleLocation& h = HOLE_LOCATION_TABLE[i];
-            if (h.mapId == id && (want == HoleWater::Any || h.water == want)) ++count;
+            if (h.mapId == id && HoleMatches(want, h.water)) ++count;
         }
         if (count > bestCount) { bestCount = count; best = id; }
     }

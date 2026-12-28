@@ -30,6 +30,22 @@ enum class HoleWater : uint8_t {
     Volcanic = 21,
     Volcanicnoxious = 22,
     Wreckage = 23,
+    FracturedChannel = 24,
+    FracturedDesert = 25,
+    FracturedFreshwater = 26,
+    FracturedLake = 27,
+    DeepTower = 28,
+    Astral = 29,
+    Spire = 30,
+    Nayosian = 31,
+    Dream = 32,
+    DeepWorldClass = 33,
+    Brackish = 34,
+    BloodstonePond = 35,
+    // Fish-only: the fish bites at either type. No hole has these.
+    AstralSpire = 36,
+    FreshBrackish = 37,
+    SaltBrackish = 38,
     Any      = 255,
 };
 
@@ -44,3 +60,6 @@ extern const HoleLocation HOLE_LOCATION_TABLE[];
 extern const int          HOLE_LOCATION_COUNT;
 
 const char* HoleWaterName(HoleWater w);
+
+// True if a fish that needs `want` can be caught at a hole of type `hole`.
+bool HoleMatches(HoleWater want, HoleWater hole);
