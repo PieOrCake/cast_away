@@ -3,6 +3,7 @@
 #include <ctime>
 #include <unordered_map>
 #include <mutex>
+#include <optional>
 #include "nexus/Nexus.h"
 #include "FishData.h"
 
@@ -10,7 +11,6 @@ struct CollectionState {
     uint8_t  caughtCount = 0;
     uint8_t  totalFish   = 0;
     bool     done        = false;
-    bool     bitsKnown   = false;
     bool     caughtBits[64] = {};
 };
 
@@ -22,14 +22,21 @@ public:
     // Call from render thread only — safe to call Events_Raise here
     void FlushPendingQuery();
 
+    // Caught at least once, ever.
     bool IsCaught(int fishIdx) const;
-    const CollectionState* GetCollection(uint32_t achievementId) const;
+
+    // Caught in the current round of the repeatable "Avid" achievement.
+    bool IsCaughtAvid(int fishIdx) const;
+
+    // Snapshot of an achievement's progress (permanent or Avid ID).
+    std::optional<CollectionState> GetCollection(uint32_t achievementId) const;
 
     bool hoarded      = false;
     bool queryPending = false;
 
 private:
     void QueryAllCollections();
+    bool HasBit(uint32_t achievementId, uint8_t bit) const;
     static void OnHoardPong(void* args);
     static void OnHoardDataUpdated(void* args);
     static void OnHoardAchResponse(void* args);

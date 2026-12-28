@@ -77,7 +77,8 @@ struct FishingHole {
 
 struct FishingCollection {
     const char* name;
-    uint32_t    achievementId;
+    uint32_t    achievementId;     // permanent "catch each fish once" achievement
+    uint32_t    avidAchievementId; // repeatable "Avid" version, same bit order (0 = none)
     uint8_t     totalFish;
     const char* iconUrl;
 };
@@ -94,6 +95,9 @@ extern const FishingCollection COLLECTION_TABLE[];
 extern const int               COLLECTION_COUNT;
 
 const char* GetFishRarity(uint32_t itemId);
+
+// Repeatable "Avid" achievement matching a collection achievement, 0 if none.
+uint32_t GetAvidAchievementId(uint32_t achievementId);
 
 // Returns the recommended fishing power for a fish given its region (Fish.map)
 // and holeType. 0 = unknown / not displayed.
@@ -136,76 +140,81 @@ inline const char* WaterTypeName(WaterType w) {
     }
 }
 
-// GW2 day-night cycle: 7200 sec (120 min). UTC 00:00 = Tyrian 00:00 (mid-Night).
-// 1 Tyrian hour = 300 real seconds = 5 real minutes.
-// Phase boundaries on the Tyrian clock:
-//   Night 21:00–05:00
-//   Dawn  05:00–06:00
-//   Day   06:00–20:00
-//   Dusk  20:00–21:00
-// As cycle-seconds (0 = Tyrian midnight):
-//   0    – 1500 Night (early)
-//   1500 – 1800 Dawn
-//   1800 – 6000 Day
-//   6000 – 6300 Dusk
-//   6300 – 7200 Night (late)
+// Label for a fish's time requirement. Dawn/Dusk fish bite in both twilights.
+inline const char* FishTimeName(TimeOfDay t) {
+    return (t == TimeOfDay::Dawn || t == TimeOfDay::Dusk) ? "Dawn/Dusk" : TimeOfDayName(t);
+}
 
-static const uint32_t TYRIAN_CYCLE   = 7200;
-static const uint32_t TY_DAWN_START  = 1500;
-static const uint32_t TY_DAY_START   = 1800;
-static const uint32_t TY_DUSK_START  = 6000;
-static const uint32_t TY_NIGHT_START = 6300;
+// GW2 day-night cycle: 7200 sec (120 min). UTC 00:00 = Tyrian 00:00.
+// 1 Tyrian hour = 300 real seconds = 5 real minutes.
+static const uint32_t TYRIAN_CYCLE = 7200;
+
+// Phase start times in seconds since Tyrian midnight. Night wraps past midnight.
+struct DayCycle {
+    uint32_t dawn, day, dusk, night;
+};
+
+// Most of the world: dawn 05:00, day 06:00, dusk 20:00, night 21:00.
+inline constexpr DayCycle CYCLE_CORE   = { 1500, 1800, 6000, 6300 };
+// Cantha and Castora: dawn 07:00, day 08:00, dusk 19:00, night 20:00.
+inline constexpr DayCycle CYCLE_CANTHA = { 2100, 2400, 5700, 6000 };
 
 inline uint32_t GetTyrianSeconds() {
     return (uint32_t)(time(nullptr) % TYRIAN_CYCLE);
 }
 
-// Tyrian clock hour (0..24). UTC 00:00 = Tyrian 00:00.
+// Tyrian clock hour (0..24).
 inline float GetTyrianHour() {
     return (float)GetTyrianSeconds() / 300.0f;
 }
 
-inline TimeOfDay GetCurrentTimeOfDay() {
-    uint32_t s = GetTyrianSeconds();
-    if (s < TY_DAWN_START)  return TimeOfDay::Night; // 00:00–05:00 Tyrian
-    if (s < TY_DAY_START)   return TimeOfDay::Dawn;
-    if (s < TY_DUSK_START)  return TimeOfDay::Day;
-    if (s < TY_NIGHT_START) return TimeOfDay::Dusk;
-    return TimeOfDay::Night;                         // 21:00–24:00 Tyrian
+// All functions below take `s`, the seconds since Tyrian midnight.
+
+inline TimeOfDay PhaseAt(const DayCycle& c, uint32_t s) {
+    if (s < c.dawn)  return TimeOfDay::Night;
+    if (s < c.day)   return TimeOfDay::Dawn;
+    if (s < c.dusk)  return TimeOfDay::Day;
+    if (s < c.night) return TimeOfDay::Dusk;
+    return TimeOfDay::Night;
 }
 
-inline TimeOfDay GetNextPhase() {
-    switch (GetCurrentTimeOfDay()) {
+inline TimeOfDay NextPhase(TimeOfDay t) {
+    switch (t) {
         case TimeOfDay::Night: return TimeOfDay::Dawn;
         case TimeOfDay::Dawn:  return TimeOfDay::Day;
         case TimeOfDay::Day:   return TimeOfDay::Dusk;
-        case TimeOfDay::Dusk:  return TimeOfDay::Night;
-        default:               return TimeOfDay::Day;
+        default:               return TimeOfDay::Night;
     }
 }
 
-inline uint32_t SecondsUntilNextSlot() {
-    uint32_t s = GetTyrianSeconds();
-    if (s < TY_DAWN_START)  return TY_DAWN_START  - s;
-    if (s < TY_DAY_START)   return TY_DAY_START   - s;
-    if (s < TY_DUSK_START)  return TY_DUSK_START  - s;
-    if (s < TY_NIGHT_START) return TY_NIGHT_START - s;
-    // Late night (6300–7200): next boundary is Dawn at 1500 of next cycle.
-    return (TYRIAN_CYCLE - s) + TY_DAWN_START;
+// Seconds from `s` until the clock next reads `target` (0 if it reads it now).
+inline uint32_t SecondsUntilClock(uint32_t s, uint32_t target) {
+    return (target + TYRIAN_CYCLE - s) % TYRIAN_CYCLE;
 }
 
-inline uint32_t SecondsUntilPhase(TimeOfDay phase) {
-    if (phase == TimeOfDay::Any) return 0;
-    uint32_t s = GetTyrianSeconds();
-    uint32_t start = 0;
-    switch (phase) {
-        case TimeOfDay::Dawn:  start = TY_DAWN_START;  break;
-        case TimeOfDay::Day:   start = TY_DAY_START;   break;
-        case TimeOfDay::Dusk:  start = TY_DUSK_START;  break;
-        case TimeOfDay::Night: start = TY_NIGHT_START; break;
-        default:               return 0;
+inline uint32_t SecondsUntilNextPhase(const DayCycle& c, uint32_t s) {
+    switch (PhaseAt(c, s)) {
+        case TimeOfDay::Dawn: return c.day - s;
+        case TimeOfDay::Day:  return c.dusk - s;
+        case TimeOfDay::Dusk: return c.night - s;
+        default:              return SecondsUntilClock(s, c.dawn);
     }
-    return (start > s) ? (start - s) : (TYRIAN_CYCLE - s + start);
+}
+
+// Fishing counts dawn and dusk as both day and night, so day fish and night
+// fish also bite in twilight.
+inline bool IsCatchableDuring(TimeOfDay fishTime, TimeOfDay phase) {
+    if (fishTime == TimeOfDay::Any) return true;
+    if (phase == TimeOfDay::Dawn || phase == TimeOfDay::Dusk) return true;
+    return fishTime == phase;
+}
+
+// Seconds until a fish can next be caught; 0 if it can be caught right now.
+inline uint32_t SecondsUntilCatchable(TimeOfDay fishTime, const DayCycle& c, uint32_t s) {
+    if (IsCatchableDuring(fishTime, PhaseAt(c, s))) return 0;
+    const uint32_t toDawn = SecondsUntilClock(s, c.dawn);
+    const uint32_t toDusk = SecondsUntilClock(s, c.dusk);
+    return toDawn < toDusk ? toDawn : toDusk;
 }
 
 #define CAST_AWAY_ADDON_NAME "Cast Away"

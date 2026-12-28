@@ -11,6 +11,10 @@ struct AlertAchPayload {
     unsigned int ID;
 };
 
+static void MarkAllCaught(CollectionState& st) {
+    for (int b = 0; b < st.totalFish && b < 64; b++) st.caughtBits[b] = true;
+}
+
 // ---------------------------------------------------------------------------
 // Init / Shutdown
 // ---------------------------------------------------------------------------
@@ -23,12 +27,12 @@ void AchievementTracker::Init(AddonAPI_t* api) {
         std::lock_guard<std::mutex> lk(m_mu);
         for (int i = 0; i < COLLECTION_COUNT; i++) {
             const FishingCollection& c = COLLECTION_TABLE[i];
-            if (c.achievementId == 0) continue;
-            CollectionState& st = m_collections[c.achievementId];
-            st.totalFish   = c.totalFish;
-            st.caughtCount = 0;
-            st.done        = false;
-            st.bitsKnown   = false;
+            for (uint32_t id : { c.achievementId, c.avidAchievementId }) {
+                if (id == 0) continue;
+                CollectionState st;
+                st.totalFish      = c.totalFish;
+                m_collections[id] = st;
+            }
         }
     }
 
@@ -77,25 +81,30 @@ void AchievementTracker::FlushPendingQuery() {
 // IsCaught
 // ---------------------------------------------------------------------------
 
+bool AchievementTracker::HasBit(uint32_t achievementId, uint8_t bit) const {
+    if (achievementId == 0 || bit >= 64) return false;
+    std::lock_guard<std::mutex> lk(m_mu);
+    auto it = m_collections.find(achievementId);
+    return it != m_collections.end() && it->second.caughtBits[bit];
+}
+
 bool AchievementTracker::IsCaught(int fishIdx) const {
     if (fishIdx < 0 || fishIdx >= FISH_COUNT) return false;
     const Fish& f = FISH_TABLE[fishIdx];
-    if (f.achievementId == 0) return false;
-
-    std::lock_guard<std::mutex> lk(m_mu);
-    auto it = m_collections.find(f.achievementId);
-    if (it == m_collections.end()) return false;
-    const CollectionState& st = it->second;
-    if (!st.bitsKnown) return false;
-    if (f.bitIndex >= 64) return false;
-    return st.caughtBits[f.bitIndex];
+    return HasBit(f.achievementId, f.bitIndex);
 }
 
-const CollectionState* AchievementTracker::GetCollection(uint32_t achievementId) const {
+bool AchievementTracker::IsCaughtAvid(int fishIdx) const {
+    if (fishIdx < 0 || fishIdx >= FISH_COUNT) return false;
+    const Fish& f = FISH_TABLE[fishIdx];
+    return HasBit(GetAvidAchievementId(f.achievementId), f.bitIndex);
+}
+
+std::optional<CollectionState> AchievementTracker::GetCollection(uint32_t achievementId) const {
     std::lock_guard<std::mutex> lk(m_mu);
     auto it = m_collections.find(achievementId);
-    if (it == m_collections.end()) return nullptr;
-    return &it->second;
+    if (it == m_collections.end()) return std::nullopt;
+    return it->second;
 }
 
 // ---------------------------------------------------------------------------
@@ -113,9 +122,9 @@ void AchievementTracker::QueryAllCollections() {
 
     // Collect all non-zero achievement IDs
     for (int i = 0; i < COLLECTION_COUNT; i++) {
-        if (COLLECTION_TABLE[i].achievementId != 0 && req.id_count < 200) {
-            req.ids[req.id_count++] = COLLECTION_TABLE[i].achievementId;
-        }
+        const FishingCollection& c = COLLECTION_TABLE[i];
+        for (uint32_t id : { c.achievementId, c.avidAchievementId })
+            if (id != 0 && req.id_count < 200) req.ids[req.id_count++] = id;
     }
 
     if (req.id_count == 0) return;
@@ -171,22 +180,19 @@ void AchievementTracker::OnHoardAchResponse(void* args) {
             if (it == g_AchTracker.m_collections.end()) continue;
 
             CollectionState& st = it->second;
-            // Clear bits then repopulate
             memset(st.caughtBits, 0, sizeof(st.caughtBits));
-            for (uint32_t b = 0; b < e.bit_count && b < 64; b++) {
-                if (e.bits[b] < 64) {
-                    st.caughtBits[e.bits[b]] = true;
-                }
-            }
-            st.bitsKnown = true;
+            for (uint32_t b = 0; b < e.bit_count && b < 64; b++)
+                if (e.bits[b] < 64) st.caughtBits[e.bits[b]] = true;
 
-            // Recount caughtCount
-            uint8_t count = 0;
-            for (int b = 0; b < 64; b++) {
-                if (st.caughtBits[b]) count++;
-            }
-            st.caughtCount = count;
-            st.done = e.done || (st.totalFish > 0 && count >= st.totalFish);
+            // The API leaves the bits out once an achievement is complete. Repeatable
+            // ones can stay "done" after restarting, so partial progress wins.
+            const bool restarted = e.max > 0 && e.current >= 0 && e.current < e.max;
+            if (e.done && e.bit_count == 0 && !restarted) MarkAllCaught(st);
+
+            st.caughtCount = 0;
+            for (bool caught : st.caughtBits)
+                if (caught) st.caughtCount++;
+            st.done = st.totalFish > 0 && st.caughtCount >= st.totalFish;
         }
     }
 
@@ -201,15 +207,10 @@ void AchievementTracker::OnAlertAchievementCompleted(void* args) {
     auto it = g_AchTracker.m_collections.find(payload->ID);
     if (it == g_AchTracker.m_collections.end()) return;
 
+    // The event fires when the whole collection is finished, not per fish.
     CollectionState& st = it->second;
-    if (st.done) return;
-
-    st.caughtCount++;
-    if (st.totalFish > 0 && st.caughtCount >= st.totalFish) {
-        st.done = true;
-        // Mark all bits caught optimistically
-        memset(st.caughtBits, 1, sizeof(st.caughtBits));
-        st.bitsKnown = true;
-    }
+    MarkAllCaught(st);
+    st.caughtCount = st.totalFish;
+    st.done        = true;
     // Do NOT re-query — the API won't reflect the change immediately
 }

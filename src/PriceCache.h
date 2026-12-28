@@ -1,4 +1,7 @@
 #pragma once
+#include <condition_variable>
+#include <optional>
+#include <thread>
 #include <cstdint>
 #include <unordered_map>
 #include <mutex>
@@ -20,20 +23,30 @@ std::string FormatCoins(int copper);
 
 class PriceCache {
 public:
-    // Request prices for up to 2 item IDs (fish + fillet).
-    // No-op if already fresh (within TTL). Spawns background thread.
-    void Request(uint32_t itemId1, uint32_t itemId2 = 0);
+    void Init();      // starts the background worker
+    void Shutdown();  // stops it; call Http::Shutdown() first so it can't block
 
-    // Returns cached price or nullptr. Never blocks.
-    const PriceInfo* Get(uint32_t itemId) const;
+    // Queue a price lookup. No-op if already fresh, queued or in progress.
+    void Request(uint32_t itemId);
+
+    // Returns the cached price, or nullopt if not fetched yet. Never blocks on the network.
+    std::optional<PriceInfo> Get(uint32_t itemId) const;
 
 private:
-    static void FetchWorker(std::vector<uint32_t> ids, PriceCache* cache);
-    static const int TTL_SECONDS = 300; // 5 minutes
+    void Worker();
+    void Fetch(const std::vector<uint32_t>& ids);
 
-    mutable std::mutex m_mu;
-    std::unordered_map<uint32_t, PriceInfo> m_prices;
-    std::unordered_map<uint32_t, bool>      m_inflight; // ids currently being fetched
+    using Clock = std::chrono::steady_clock;
+    static const int TTL_SECONDS   = 300; // refresh prices after 5 minutes
+    static const int RETRY_SECONDS = 60;  // wait after a failed request
+
+    mutable std::mutex      m_mu;
+    std::condition_variable m_cv;
+    std::thread             m_worker;
+    bool                    m_running = false;
+    std::vector<uint32_t>   m_queue;
+    std::unordered_map<uint32_t, PriceInfo>         m_prices;
+    std::unordered_map<uint32_t, Clock::time_point> m_nextRequest; // earliest next lookup per item
 };
 
 extern PriceCache g_Prices;

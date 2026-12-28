@@ -47,11 +47,6 @@ public:
     // is open, so the trail is already populated when the user opens the map.
     void SampleTrail(int mumbleMapId, float gx, float gz);
 
-    // Returns true if `mapId` belongs to the named region (e.g. "Kryta" → maps
-    // 15/17/19/20/21/50). Uses both REGION_MAPS (multi-map regions) and
-    // HOLE_TABLE (single-map regions like Seitung Province).
-    static bool IsMapInRegion(uint32_t mapId, const char* region);
-
     void FetchAllMapBounds(); // called in background thread from Init
 
 private:
@@ -98,6 +93,7 @@ private:
     std::vector<MapLabel>                                    m_mapLabels;
     std::vector<MapLabel>                                    m_sectorLabels;
     bool                                                     m_waypointsFetched = false;
+    int64_t                                                  m_waypointsFetchedAt = 0; // unix time of last download
 
     struct TrailPoint { float cx, cy; };
     std::vector<TrailPoint> m_trail;

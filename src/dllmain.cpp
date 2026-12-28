@@ -15,6 +15,8 @@
 #include "imgui.h"
 #include <nlohmann/json.hpp>
 #include "FishData.h"
+#include "FishingRegions.h"
+#include "Http.h"
 #include "MapPanel.h"
 #include "IconManager.h"
 #include "PriceCache.h"
@@ -458,8 +460,6 @@ static bool g_ShowCurrentOnly = false;
 static bool g_FilterHere      = false;
 static bool g_HideCaught      = false;
 static int  g_PlayerMapId     = 0;   // updated each frame from MumbleLink
-static std::string g_FilterMap;
-static std::string g_CurrentMapName;
 
 static std::vector<std::string> g_Favourites;
 static std::mutex               g_FavMutex;
@@ -514,7 +514,7 @@ static ImVec2                           g_FavNotifPos     = {-1.f, -1.f};  // se
 static int                              g_AutoDismissSeconds = 0;
 // Tracks which Tyrian cycle (time(0)/7200) each fish last fired, to prevent
 // re-firing within the same 7200-second cycle.
-static std::unordered_map<int, int64_t> g_LastNotifiedCycleWall;
+static std::unordered_map<int, int64_t> g_LastNotifiedWindow;
 
 // ---------------------------------------------------------------------------
 // Settings
@@ -523,7 +523,9 @@ static std::string SettingsPath() {
     return std::string(APIDefs->Paths_GetAddonDirectory("CastAway")) + "/settings.json";
 }
 
+// Writes settings.json if anything changed since the last save.
 static void SaveSettings() {
+    static std::string s_lastSaved;
     try {
         nlohmann::json j;
         {
@@ -545,11 +547,21 @@ static void SaveSettings() {
         j["fav_notif_pos_x"]       = g_FavNotifPos.x;
         j["fav_notif_pos_y"]       = g_FavNotifPos.y;
 
-        std::string path = SettingsPath();
-        std::filesystem::create_directories(
-            std::filesystem::path(path).parent_path());
-        std::ofstream f(path);
-        if (f.is_open()) f << j.dump(2);
+        const std::string text = j.dump(2);
+        if (text == s_lastSaved) return;
+
+        // Write to a temporary file first so a crash can't leave a half-written one.
+        const std::filesystem::path path = SettingsPath();
+        const std::filesystem::path tmp  = path.string() + ".tmp";
+        std::filesystem::create_directories(path.parent_path());
+        {
+            std::ofstream f(tmp, std::ios::trunc);
+            f << text;
+            f.close();
+            if (!f) return;
+        }
+        std::filesystem::rename(tmp, path);
+        s_lastSaved = text;
     } catch (...) {}
 }
 
@@ -625,20 +637,18 @@ static bool FishMatchesFilter(int fishIdx) {
 
     // Time filter
     if (g_ShowCurrentOnly) {
-        TimeOfDay cur = GetCurrentTimeOfDay();
-        if (f.time != TimeOfDay::Any && f.time != cur) return false;
-    } else if (g_FilterTime > 0 && f.time != TimeOfDay::Any && (int)f.time != g_FilterTime) {
-        return false;
+        const DayCycle& cycle = GetCycleForFish(f, (uint32_t)g_PlayerMapId);
+        if (SecondsUntilCatchable(f.time, cycle, GetTyrianSeconds()) != 0) return false;
+    } else if (g_FilterTime > 0 && f.time != TimeOfDay::Any) {
+        // Index into the time dropdown: 1 = Dawn/Dusk, 2 = Day, 3 = Night
+        const int want = f.time == TimeOfDay::Day ? 2 : f.time == TimeOfDay::Night ? 3 : 1;
+        if (want != g_FilterTime) return false;
     }
-
-    // Map filter
-    if (!g_FilterMap.empty() && g_FilterMap != std::string(f.map ? f.map : "")) return false;
 
     // "Here" filter — fish whose region contains the player's current map.
     if (g_FilterHere) {
         if (g_PlayerMapId <= 0) return false;
-        if (!f.map) return false;
-        if (!MapPanel::IsMapInRegion((uint32_t)g_PlayerMapId, f.map)) return false;
+        if (!IsMapInRegion((uint32_t)g_PlayerMapId, f.map)) return false;
     }
 
     // Hide caught — hide fish already caught
@@ -653,10 +663,67 @@ static bool IsFavourite(const char* name) {
 }
 
 static void ToggleFavourite(const char* name) {
-    std::lock_guard<std::mutex> lk(g_FavMutex);
-    auto it = std::find(g_Favourites.begin(), g_Favourites.end(), name);
-    if (it != g_Favourites.end()) g_Favourites.erase(it);
-    else                          g_Favourites.push_back(name);
+    {
+        std::lock_guard<std::mutex> lk(g_FavMutex);
+        auto it = std::find(g_Favourites.begin(), g_Favourites.end(), name);
+        if (it != g_Favourites.end()) g_Favourites.erase(it);
+        else                          g_Favourites.push_back(name);
+    }
+    SaveSettings();
+}
+
+// Saves other changed settings every few seconds, so a crash loses very little.
+static void AutoSaveSettings() {
+    static auto s_last = std::chrono::steady_clock::now();
+    const auto now = std::chrono::steady_clock::now();
+    if (now - s_last < std::chrono::seconds(5)) return;
+    s_last = now;
+    SaveSettings();
+}
+
+// ---------------------------------------------------------------------------
+// Time-of-day helpers
+// ---------------------------------------------------------------------------
+static const DayCycle& PlayerCycle() { return GetCycleForMap((uint32_t)g_PlayerMapId); }
+
+static bool IsFishCatchableNow(const Fish& f) {
+    return SecondsUntilCatchable(f.time, GetCycleForFish(f, (uint32_t)g_PlayerMapId),
+                                 GetTyrianSeconds()) == 0;
+}
+
+// Hole type if the fish needs a specific one, otherwise the general water type.
+static const char* FishWaterLabel(const Fish& f) {
+    return f.holeType != HoleWater::Any ? HoleWaterName(f.holeType) : WaterTypeName(f.water);
+}
+
+// Sky colour at a Tyrian hour, following the given cycle's phase times.
+static ImU32 SkyColor(const DayCycle& c, float hour) {
+    struct Stop { float h; float r, g, b; };
+    const float dawn = c.dawn / 300.f, day = c.day / 300.f;
+    const float dusk = c.dusk / 300.f, night = c.night / 300.f;
+    const Stop stops[] = {
+        { 0.f,                    15,  15,  50 },   // deep night
+        { dawn,                   25,  20,  70 },   // night, approaching dawn
+        { (dawn + day) * 0.5f,   196, 107,  26 },   // mid-dawn
+        { day,                   110, 180, 230 },   // day begins
+        { 12.f,                  180, 220, 255 },   // noon
+        { 18.f,                  130, 200, 230 },   // late afternoon
+        { dusk,                  110, 180, 230 },   // day ends
+        { (dusk + night) * 0.5f, 212, 112,  42 },   // mid-dusk
+        { night,                  30,  20,  70 },   // night begins
+        { 24.f,                   15,  15,  50 },   // deep night
+    };
+    const int n = (int)(sizeof(stops) / sizeof(stops[0]));
+    hour = fmodf(hour + 240.f, 24.f);               // normalise into [0,24)
+    for (int i = 0; i < n - 1; i++) {
+        const Stop& a = stops[i];
+        const Stop& b = stops[i + 1];
+        if (hour < a.h || hour >= b.h) continue;
+        const float t = (hour - a.h) / (b.h - a.h);
+        return IM_COL32((int)(a.r + (b.r - a.r) * t), (int)(a.g + (b.g - a.g) * t),
+                        (int)(a.b + (b.b - a.b) * t), 255);
+    }
+    return IM_COL32(15, 15, 50, 255);
 }
 
 // ---------------------------------------------------------------------------
@@ -670,44 +737,17 @@ static void RenderDayNightBar(float windowWidth) {
     ImDrawList* dl     = ImGui::GetWindowDrawList();
     ImVec2      origin = ImGui::GetCursorScreenPos();
 
-    // Gradient colour stops: {tyrianHour, R, G, B}. Matches GW2 phase boundaries:
-    //   00:00–05:00 Night, 05:00–06:00 Dawn, 06:00–20:00 Day, 20:00–21:00 Dusk, 21:00–24:00 Night
-    struct Stop { float h; uint8_t r, g, b; };
-    static const Stop stops[] = {
-        { 0.00f, 15,  15,  50  },   // deep night
-        { 5.00f, 25,  20,  70  },   // night, approaching dawn
-        { 5.50f, 196, 107, 26  },   // mid-dawn (orange)
-        { 6.00f, 110, 180, 230 },   // day begins
-        {12.00f, 180, 220, 255 },   // noon
-        {18.00f, 130, 200, 230 },   // late afternoon
-        {20.00f, 110, 180, 230 },   // day end
-        {20.50f, 212, 112, 42  },   // mid-dusk (orange)
-        {21.00f, 30,  20,  70  },   // night begins
-        {24.00f, 15,  15,  50  },   // deep night
-    };
-    static const int NSTOPS = (int)(sizeof(stops) / sizeof(stops[0]));
-
-    // Current time / phase
-    float tyrHour = GetTyrianHour();
-    TimeOfDay phase = GetCurrentTimeOfDay();
-    uint32_t secLeft = SecondsUntilNextSlot();
+    // Current time / phase on the player's map
+    const DayCycle& cycle   = PlayerCycle();
+    const uint32_t  tyrSecs = GetTyrianSeconds();
+    float     tyrHour = tyrSecs / 300.f;
+    TimeOfDay phase   = PhaseAt(cycle, tyrSecs);
+    uint32_t  secLeft = SecondsUntilNextPhase(cycle, tyrSecs);
 
     // Scrolled view: bar shows [now - 12h, now + 12h], with "now" pinned to the centre.
     // Each pixel column is sampled from the gradient at its corresponding Tyrian hour.
     const float leftH = tyrHour - 12.f;
-    auto colorAt = [&](float h) -> ImU32 {
-        h = fmodf(h + 24.f * 100.f, 24.f); // normalise into [0,24)
-        for (int i = 0; i < NSTOPS - 1; i++) {
-            if (h >= stops[i].h && h < stops[i+1].h) {
-                float t = (h - stops[i].h) / (stops[i+1].h - stops[i].h);
-                uint8_t r = (uint8_t)(stops[i].r + (stops[i+1].r - stops[i].r) * t);
-                uint8_t g = (uint8_t)(stops[i].g + (stops[i+1].g - stops[i].g) * t);
-                uint8_t b = (uint8_t)(stops[i].b + (stops[i+1].b - stops[i].b) * t);
-                return IM_COL32(r, g, b, 255);
-            }
-        }
-        return IM_COL32(stops[NSTOPS-1].r, stops[NSTOPS-1].g, stops[NSTOPS-1].b, 255);
-    };
+    auto colorAt = [&](float h) { return SkyColor(cycle, h); };
     const int STRIPS = 96;
     for (int s = 0; s < STRIPS; s++) {
         float t0 = (float)s       / (float)STRIPS;
@@ -823,37 +863,11 @@ static void RenderOverlay() {
         ImDrawList* dl     = ImGui::GetWindowDrawList();
         ImVec2      origin = ImGui::GetCursorScreenPos();
 
-        struct Stop { float h; uint8_t r, g, b; };
-        static const Stop stops[] = {
-            { 0.00f, 15,  15,  50  },
-            { 5.00f, 25,  20,  70  },
-            { 5.50f, 196, 107, 26  },
-            { 6.00f, 110, 180, 230 },
-            {12.00f, 180, 220, 255 },
-            {18.00f, 130, 200, 230 },
-            {20.00f, 110, 180, 230 },
-            {20.50f, 212, 112, 42  },
-            {21.00f, 30,  20,  70  },
-            {24.00f, 15,  15,  50  },
-        };
-        static const int NSTOPS = (int)(sizeof(stops) / sizeof(stops[0]));
-
-        float tyrHour = GetTyrianHour();
+        const DayCycle& cycle   = PlayerCycle();
+        const uint32_t  tyrSecs = GetTyrianSeconds();
+        float tyrHour = tyrSecs / 300.f;
         float leftH   = tyrHour - 12.f;
-
-        auto colorAt = [&](float h) -> ImU32 {
-            h = fmodf(h + 24.f * 100.f, 24.f);
-            for (int i = 0; i < NSTOPS - 1; i++) {
-                if (h >= stops[i].h && h < stops[i+1].h) {
-                    float t = (h - stops[i].h) / (stops[i+1].h - stops[i].h);
-                    uint8_t r = (uint8_t)(stops[i].r + (stops[i+1].r - stops[i].r) * t);
-                    uint8_t g = (uint8_t)(stops[i].g + (stops[i+1].g - stops[i].g) * t);
-                    uint8_t b = (uint8_t)(stops[i].b + (stops[i+1].b - stops[i].b) * t);
-                    return IM_COL32(r, g, b, 255);
-                }
-            }
-            return IM_COL32(stops[NSTOPS-1].r, stops[NSTOPS-1].g, stops[NSTOPS-1].b, 255);
-        };
+        auto colorAt = [&](float h) { return SkyColor(cycle, h); };
 
         // Gradient bar
         const int STRIPS = 64;
@@ -876,8 +890,8 @@ static void RenderOverlay() {
                     IM_COL32(0, 0, 0, 120), 1.f);
 
         // Phase label (left) and countdown (right) overlaid on bar
-        TimeOfDay phase   = GetCurrentTimeOfDay();
-        uint32_t  secLeft = SecondsUntilNextSlot();
+        TimeOfDay phase   = PhaseAt(cycle, tyrSecs);
+        uint32_t  secLeft = SecondsUntilNextPhase(cycle, tyrSecs);
         char leftLbl[32];
         {
             uint32_t hh = (uint32_t)tyrHour;
@@ -886,7 +900,7 @@ static void RenderOverlay() {
         }
         char rightLbl[32];
         snprintf(rightLbl, sizeof(rightLbl), "%s %um%02us",
-                 TimeOfDayName(GetNextPhase()), secLeft / 60, secLeft % 60);
+                 TimeOfDayName(NextPhase(phase)), secLeft / 60, secLeft % 60);
 
         dl->AddText({origin.x + 3.f, origin.y + 3.f},
                     IM_COL32(255, 255, 255, 220), leftLbl);
@@ -1046,16 +1060,6 @@ static void UpdateHoleDwellTimers(int mapId, float gx, float gz) {
 // ---------------------------------------------------------------------------
 // Time window notifications
 // ---------------------------------------------------------------------------
-static uint32_t MapIdForFishRegion(const char* regionName) {
-    if (!regionName) return 0;
-    for (int i = 0; i < HOLE_COUNT; i++) {
-        const FishingHole& h = HOLE_TABLE[i];
-        if (h.map && strcmp(h.map, regionName) == 0)
-            return h.mapId;
-    }
-    return 0;
-}
-
 static void CheckTimeWindowNotifications() {
     if (!g_FavNotifEnabled) return;
     static auto lastCheck = std::chrono::steady_clock::now();
@@ -1064,7 +1068,6 @@ static void CheckTimeWindowNotifications() {
         return;
     lastCheck = now;
 
-    int64_t wallCycle = (int64_t)(time(nullptr) / 7200);
 
     std::vector<std::string> favsCopy;
     {
@@ -1081,15 +1084,18 @@ static void CheckTimeWindowNotifications() {
         for (auto& n : favsCopy) if (n == f.name) { fav = true; break; }
         if (!fav) continue;
 
-        uint32_t secs = SecondsUntilPhase(f.time);
-        // secs == 0 means the phase just started; skip (already-in-window rule)
+        const uint32_t secs = SecondsUntilCatchable(
+            f.time, GetCycleForFish(f, (uint32_t)g_PlayerMapId), GetTyrianSeconds());
+        // 0 means it can already be caught, so there is nothing to announce
         if (secs == 0 || secs > (uint32_t)g_NotifyLeadSeconds) continue;
 
-        auto it = g_LastNotifiedCycleWall.find(i);
-        if (it != g_LastNotifiedCycleWall.end() && it->second == wallCycle) continue;
-        g_LastNotifiedCycleWall[i] = wallCycle;
+        // Announce each window once, identified by the moment it opens
+        const int64_t opensAt = (int64_t)time(nullptr) + secs;
+        auto it = g_LastNotifiedWindow.find(i);
+        if (it != g_LastNotifiedWindow.end() && std::abs(it->second - opensAt) < 60) continue;
+        g_LastNotifiedWindow[i] = opensAt;
 
-        triggered.push_back({i, MapIdForFishRegion(f.map)});
+        triggered.push_back({i, BestMapForRegion(f.map, f.holeType)});
     }
 
     if (triggered.empty()) return;
@@ -1118,7 +1124,6 @@ static void CheckTimeWindowNotifications() {
 // ---------------------------------------------------------------------------
 static void CheckNearbyHoles(int mapId, float gx, float gz) {
     if (mapId == 0) return;
-    TimeOfDay curTime = GetCurrentTimeOfDay();
 
     for (int i = 0; i < HOLE_COUNT; i++) {
         const FishingHole& h = HOLE_TABLE[i];
@@ -1136,7 +1141,7 @@ static void CheckNearbyHoles(int mapId, float gx, float gz) {
             uint16_t fid = h.fishIds[fi];
             if (fid >= (uint16_t)FISH_COUNT) continue;
             const Fish& ff = FISH_TABLE[fid];
-            if (ff.time == TimeOfDay::Any || ff.time == curTime)
+            if (IsFishCatchableNow(ff))
                 catchable.push_back(&ff);
         }
 
@@ -1355,6 +1360,29 @@ static void DrawCaughtCheck(ImDrawList* dl, ImVec2 center, float r) {
     dl->AddLine(b, c, IM_COL32(255,255,255,255), 1.8f);
 }
 
+// Collection progress bar with a centred percentage; gold for Avid, blue otherwise.
+static void DrawProgressBar(int caught, int total, bool avid) {
+    const float  frac = total > 0 ? (float)caught / total : 0.f;
+    const ImVec2 size = {150.f, ImGui::GetTextLineHeight()};
+    const ImVec2 p    = ImGui::GetCursorScreenPos();
+    const ImU32  from = avid ? IM_COL32(130, 85, 20, 235) : IM_COL32(30,  90, 160, 235);
+    const ImU32  to   = avid ? IM_COL32(215,160, 50, 235) : IM_COL32(60, 180, 210, 235);
+    ImDrawList*  dl   = ImGui::GetWindowDrawList();
+
+    dl->AddRectFilled(p, {p.x + size.x, p.y + size.y}, IM_COL32(6, 22, 50, 230), 2.f);
+    if (frac > 0.f)
+        dl->AddRectFilledMultiColor(p, {p.x + size.x * frac, p.y + size.y}, from, to, to, from);
+    dl->AddRect(p, {p.x + size.x, p.y + size.y},
+                avid ? IM_COL32(150, 115, 50, 180) : IM_COL32(40, 90, 150, 180), 2.f);
+
+    char pct[16];
+    snprintf(pct, sizeof(pct), "%d%%", (int)(frac * 100));
+    const ImVec2 ts = ImGui::CalcTextSize(pct);
+    dl->AddText({p.x + (size.x - ts.x) * 0.5f, p.y + (size.y - ts.y) * 0.5f},
+                IM_COL32(240, 245, 255, 255), pct);
+    ImGui::Dummy(size);
+}
+
 // ---------------------------------------------------------------------------
 // Fish details panel
 // ---------------------------------------------------------------------------
@@ -1402,7 +1430,7 @@ static void RenderFishDetails(int fishIdx) {
     };
     attr("Map",        f.map);
     attr("Water",      WaterTypeName(f.water));
-    attr("Hole",       f.holeType != HoleWater::Any ? HoleWaterName(f.holeType) : "—");
+    attr("Hole",       f.holeType != HoleWater::Any ? HoleWaterName(f.holeType) : "Any");
     {
         int rp = GetRecommendedPower(f.map, f.holeType);
         if (rp > 0) {
@@ -1411,10 +1439,14 @@ static void RenderFishDetails(int fishIdx) {
         }
     }
     attr("Bait",       BAIT_NAMES[(int)f.bait]);
-    attr("Time",       TimeOfDayName(f.time));
+    attr("Time",       FishTimeName(f.time));
     attr("Collection", f.collection);
     attr("Caught",     g_AchTracker.hoarded
                          ? (g_AchTracker.IsCaught(fishIdx) ? "Yes" : "No")
+                         : "?");
+    if (GetAvidAchievementId(f.achievementId) != 0)
+        attr("Avid",   g_AchTracker.hoarded
+                         ? (g_AchTracker.IsCaughtAvid(fishIdx) ? "Yes" : "No")
                          : "?");
 
     // Contents / fillet section
@@ -1435,7 +1467,7 @@ static void RenderFishDetails(int fishIdx) {
         ImGui::TextUnformatted(f.filletName ? f.filletName : "Contents");
 
         // TP price for the fillet
-        const PriceInfo* fp = g_Prices.Get(f.filletItemId);
+        const auto fp = g_Prices.Get(f.filletItemId);
         if (fp && fp->fetched) {
             if (fp->tradeable) {
                 ImGui::TextDisabled("Buy: ");  ImGui::SameLine(0, 4); RenderCoinPrice(fp->buy_price);
@@ -1471,7 +1503,7 @@ static void RenderFishDetails(int fishIdx) {
         }
         ImGui::TextUnformatted(bonus->name);
 
-        const PriceInfo* bp = g_Prices.Get(bonus->itemId);
+        const auto bp = g_Prices.Get(bonus->itemId);
         if (bp && bp->fetched && bp->tradeable) {
             ImGui::TextDisabled("Buy: ");  ImGui::SameLine(0, 4); RenderCoinPrice(bp->buy_price);
             ImGui::TextDisabled("Sell: "); ImGui::SameLine(0, 4); RenderCoinPrice(bp->sell_price);
@@ -1656,13 +1688,17 @@ static void RenderFavNotification() {
 
             // Text
             float tx = ix + ICON_SZ + PAD;
-            uint32_t secs = SecondsUntilPhase(f.time);
+            const uint32_t secs = SecondsUntilCatchable(
+                f.time, GetCycleForFish(f, (uint32_t)g_PlayerMapId), GetTyrianSeconds());
             dl->AddText({tx, p.y+PAD}, rarityCol, f.name);
             dl->AddText({tx, p.y+PAD+lineH2+2.f}, IM_COL32(130,130,130,255),
                         f.map ? f.map : "?");
             char timeBuf[48];
-            snprintf(timeBuf, sizeof(timeBuf), "%s in %um %02us",
-                     TimeOfDayName(f.time), secs/60, secs%60);
+            if (secs == 0)
+                snprintf(timeBuf, sizeof(timeBuf), "%s - catchable now", FishTimeName(f.time));
+            else
+                snprintf(timeBuf, sizeof(timeBuf), "%s - in %um %02us",
+                         FishTimeName(f.time), secs/60, secs%60);
             dl->AddText({tx, p.y+PAD+lineH2*2.f+4.f}, IM_COL32(160,160,160,220), timeBuf);
 
             ImGui::Dummy({cardW, CARD_H});
@@ -1753,17 +1789,10 @@ void AddonRender() {
         game_x = mumble->fAvatarPosition[0];
         game_z = mumble->fAvatarPosition[2];
 
-        if (mumbleMapId != 0) {
-            for (int i = 0; i < HOLE_COUNT; i++) {
-                if ((int)HOLE_TABLE[i].mapId == mumbleMapId && HOLE_TABLE[i].map) {
-                    g_CurrentMapName = HOLE_TABLE[i].map;
-                    break;
-                }
-            }
-        }
     }
 
     // --- Per-frame work ---
+    AutoSaveSettings();
     g_AchTracker.FlushPendingQuery();
     g_PlayerMapId = mumbleMapId;
     g_MapPanel.ProcessReadyQueue();
@@ -1858,7 +1887,7 @@ void AddonRender() {
             }
             ImGui::SameLine();
 
-            static const char* timeOpts[] = {"All Times","Dawn","Day","Dusk","Night"};
+            static const char* timeOpts[] = {"All Times","Dawn/Dusk","Day","Night"};
             const char* timeLbl = g_ShowCurrentOnly ? "Now"
                                 : timeOpts[g_FilterTime < 0 ? 0 : g_FilterTime];
             ImGui::SetNextItemWidth(90.f);
@@ -1866,14 +1895,14 @@ void AddonRender() {
                 if (ImGui::Selectable("All Times", !g_ShowCurrentOnly && g_FilterTime == 0)) {
                     g_ShowCurrentOnly = false; g_FilterTime = 0;
                 }
-                for (int i = 1; i <= 4; i++) {
+                for (int i = 1; i <= 3; i++) {
                     if (ImGui::Selectable(timeOpts[i], !g_ShowCurrentOnly && g_FilterTime == i)) {
                         g_ShowCurrentOnly = false; g_FilterTime = i;
                     }
                 }
                 if (ImGui::Selectable("Now", g_ShowCurrentOnly)) {
                     g_ShowCurrentOnly = true;
-                    g_FilterMap = g_CurrentMapName;
+                    g_FilterHere = IsFishingMap((uint32_t)g_PlayerMapId);
                 }
                 ImGui::EndCombo();
             }
@@ -1889,7 +1918,6 @@ void AddonRender() {
                 g_ShowCurrentOnly = false;
                 g_FilterHere      = false;
                 g_HideCaught      = false;
-                g_FilterMap.clear();
             }
 
             ImGui::SameLine(); ImGui::TextDisabled("|"); ImGui::SameLine();
@@ -1965,7 +1993,7 @@ void AddonRender() {
 
                         // Collection header (same style as old Collections tab)
                         char ghdr[128];
-                        const CollectionState* gst = g_AchTracker.GetCollection(gcol.achievementId);
+                        const auto gst = g_AchTracker.GetCollection(gcol.achievementId);
                         if (gst)
                             snprintf(ghdr, sizeof(ghdr), "%s  %u/%u##grpcol%u",
                                      gcol.name, gst->caughtCount, gst->totalFish, gcol.achievementId);
@@ -1981,32 +2009,24 @@ void AddonRender() {
 
                         // Progress bar on same line as header
                         if (gst) {
-                            float gfrac = gst->totalFish > 0
-                                          ? (float)gst->caughtCount / gst->totalFish : 0.f;
                             ImGui::SameLine(ImGui::GetContentRegionAvail().x - 160.f);
-                            {
-                                float barW = 150.f;
-                                float barH = ImGui::GetTextLineHeight();
-                                ImVec2 bp = ImGui::GetCursorScreenPos();
-                                ImDrawList* pdl = ImGui::GetWindowDrawList();
-                                pdl->AddRectFilled(bp, {bp.x+barW, bp.y+barH},
-                                                   IM_COL32(6, 22, 50, 230), 2.f);
-                                if (gfrac > 0.f) {
-                                    pdl->AddRectFilledMultiColor(
-                                        bp, {bp.x + barW*gfrac, bp.y+barH},
-                                        IM_COL32( 30, 90,160,235), IM_COL32( 60,180,210,235),
-                                        IM_COL32( 60,180,210,235), IM_COL32( 30, 90,160,235));
-                                }
-                                pdl->AddRect(bp, {bp.x+barW, bp.y+barH},
-                                             IM_COL32(40,90,150,180), 2.f);
-                                char pct[16];
-                                snprintf(pct, sizeof(pct), "%d%%", (int)(gfrac*100));
-                                ImVec2 tsz = ImGui::CalcTextSize(pct);
-                                pdl->AddText({bp.x + (barW - tsz.x)*0.5f,
-                                              bp.y + (barH - tsz.y)*0.5f},
-                                             IM_COL32(240,245,255,255), pct);
-                                ImGui::Dummy({barW, barH});
-                            }
+                            DrawProgressBar(gst->caughtCount, gst->totalFish, false);
+                        }
+
+                        // Second bar: the current round of the repeatable Avid achievement
+                        if (const auto avid = g_AchTracker.GetCollection(gcol.avidAchievementId)) {
+                            char avidLbl[32];
+                            snprintf(avidLbl, sizeof(avidLbl), "Avid  %u/%u",
+                                     avid->caughtCount, avid->totalFish);
+                            // Sit close under the main bar, with a gap before the next collection
+                            ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 5.f);
+                            const float barX = ImGui::GetContentRegionAvail().x - 160.f;
+                            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + barX - 8.f
+                                                 - ImGui::CalcTextSize(avidLbl).x);
+                            ImGui::TextDisabled("%s", avidLbl);
+                            ImGui::SameLine(barX);
+                            DrawProgressBar(avid->caughtCount, avid->totalFish, true);
+                            ImGui::Dummy({0.f, 5.f});
                         }
 
                         if (!gopen) continue;
@@ -2099,9 +2119,9 @@ void AddonRender() {
                                     }
                                     DrawChipBaitIcon(d,ip,s,c);
                                 });
-                            chip(TimeOfDayName(f.time), ChipTimeColor(f.time),
+                            chip(FishTimeName(f.time), ChipTimeColor(f.time),
                                 [&](ImDrawList* d, ImVec2 ip, float s, ImU32 c){ DrawChipTimeIcon(d,ip,s,f.time,c); });
-                            chip(WaterTypeName(f.water), ChipWaterColor(f.water),
+                            chip(FishWaterLabel(f), ChipWaterColor(f.water),
                                 [&](ImDrawList* d, ImVec2 ip, float s, ImU32 c){ DrawChipWaterIcon(d,ip,s,f.water,c); });
 
                             bool fav = IsFavourite(f.name);
@@ -2230,10 +2250,10 @@ void AddonRender() {
                             }
                             DrawChipBaitIcon(d, ip, s, c);
                         });
-                    chip(TimeOfDayName(f.time), ChipTimeColor(f.time),
+                    chip(FishTimeName(f.time), ChipTimeColor(f.time),
                         [&](ImDrawList* d, ImVec2 ip, float s, ImU32 c){
                             DrawChipTimeIcon(d, ip, s, f.time, c); });
-                    chip(WaterTypeName(f.water), ChipWaterColor(f.water),
+                    chip(FishWaterLabel(f), ChipWaterColor(f.water),
                         [&](ImDrawList* d, ImVec2 ip, float s, ImU32 c){
                             DrawChipWaterIcon(d, ip, s, f.water, c); });
 
@@ -2376,10 +2396,10 @@ void AddonRender() {
                             }
                             DrawChipBaitIcon(d, ip, s, c);
                         });
-                    chip(TimeOfDayName(f.time), ChipTimeColor(f.time),
+                    chip(FishTimeName(f.time), ChipTimeColor(f.time),
                         [&](ImDrawList* d, ImVec2 ip, float s, ImU32 c){
                         DrawChipTimeIcon(d, ip, s, f.time, c); });
-                    chip(WaterTypeName(f.water), ChipWaterColor(f.water),
+                    chip(FishWaterLabel(f), ChipWaterColor(f.water),
                         [&](ImDrawList* d, ImVec2 ip, float s, ImU32 c){
                             DrawChipWaterIcon(d, ip, s, f.water, c); });
 
@@ -2492,6 +2512,9 @@ extern "C" __declspec(dllexport) AddonDefinition_t* GetAddonDef() {
 // ---------------------------------------------------------------------------
 // Font callbacks (fired asynchronously by Nexus after atlas rebuild)
 // ---------------------------------------------------------------------------
+static const char* const FONT_ID_BODY    = "CASTAWAY_FONT_BODY";
+static const char* const FONT_ID_DISPLAY = "CASTAWAY_FONT_DISPLAY";
+
 static void OnFontBodyReceived(const char* /*id*/, void* font) {
     g_FontBody = (ImFont*)font;
 }
@@ -2512,6 +2535,10 @@ void AddonLoad(AddonAPI_t* aApi) {
 
     g_NexusLink = (NexusLinkData_t*)APIDefs->DataLink_Get(DL_NEXUS_LINK);
 
+    LoadSettings();
+
+    Http::Init();
+    g_Prices.Init();
     CastAway::IconManager::Initialize(APIDefs);
     g_AchTracker.Init(APIDefs);
 
@@ -2536,11 +2563,11 @@ void AddonLoad(AddonAPI_t* aApi) {
         std::string bodyPath    = dataDir + "/Inter-Regular.ttf";
         std::string displayPath = dataDir + "/IMFellEnglish-Regular.ttf";
         if (extractRes(IDR_FONT_BODY, bodyPath)) {
-            APIDefs->Fonts_AddFromFile("CASTAWAY_FONT_BODY", 15.f,
+            APIDefs->Fonts_AddFromFile(FONT_ID_BODY, 15.f,
                                        bodyPath.c_str(), OnFontBodyReceived, nullptr);
         }
         if (extractRes(IDR_FONT_DISPLAY, displayPath)) {
-            APIDefs->Fonts_AddFromFile("CASTAWAY_FONT_DISPLAY", 22.f,
+            APIDefs->Fonts_AddFromFile(FONT_ID_DISPLAY, 22.f,
                                        displayPath.c_str(), OnFontDisplayReceived, nullptr);
         }
     }
@@ -2566,8 +2593,6 @@ void AddonLoad(AddonAPI_t* aApi) {
     if (g_ShowQAIcon)
         APIDefs->QuickAccess_Add(QA_ID, TEX_ICON, TEX_ICON_HOVER,
                                  "KB_CAST_AWAY_TOGGLE", "Cast Away");
-
-    LoadSettings();
 }
 
 // ---------------------------------------------------------------------------
@@ -2582,7 +2607,18 @@ void AddonUnload() {
     APIDefs->GUI_Deregister(AddonOptions);
     APIDefs->GUI_Deregister(AddonRender);
 
+    // Nexus keeps these callbacks and calls them on every font rebuild, so they
+    // must be released before the DLL goes away.
+    if (APIDefs->Fonts_Release) {
+        APIDefs->Fonts_Release(FONT_ID_BODY,    OnFontBodyReceived);
+        APIDefs->Fonts_Release(FONT_ID_DISPLAY, OnFontDisplayReceived);
+    }
+    g_FontBody    = nullptr;
+    g_FontDisplay = nullptr;
+
     g_AchTracker.Shutdown();
+    Http::Shutdown();           // abort downloads so the workers below stop at once
+    g_Prices.Shutdown();
     g_MapPanel.Shutdown();
     CastAway::IconManager::Shutdown();
 

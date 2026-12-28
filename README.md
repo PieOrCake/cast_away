@@ -22,8 +22,8 @@ If an LLM creating software upsets you, then perhaps this repo isn't for you. Mo
 - **Smart navigation** — selecting a fish jumps to the map in its region with the most matching holes for that fish's hole type.
 - **"Here" + "Now" filters** — instantly show fish catchable in your current zone, optionally narrowed to the current day/night phase.
 - **Grouped database view** — browse all fish flat or switch to collection groupings, each with a caught/total progress bar.
-- **Achievement tracking** — per-collection progress driven by optional Hoard & Seek / Events:Alerts integration.
-- **Day/night tracker** — scrolling Tyrian-time bar with phase countdown.
+- **Achievement tracking** — per-collection progress, plus a second bar for the repeatable Avid achievements, driven by optional Hoard & Seek / Events:Alerts integration.
+- **Day/night tracker** — scrolling Tyrian-time bar with phase countdown, matching the cycle of the map you are on.
 - **Favourite fish alerts** — notifies you before a favourite's time window opens.
 - **Fish details** — bait, time, hole type, recommended power, water type, collection, catch status, fillet price, and bonus drops.
 
@@ -48,7 +48,7 @@ Output: `build/CastAway.dll`.
 ## Optional companions
 
 - **[Hoard & Seek](https://raidcore.gg)** — drives the catch-progress tracking.
-- **[Events:Alerts](https://raidcore.gg)** — enables real-time optimistic updates when you reel a fish in.
+- **[Events:Alerts](https://raidcore.gg)** — enables real-time optimistic updates when you complete a collection.
 
 Neither is required — Cast Away gracefully falls back to API-only data if they're missing.
 

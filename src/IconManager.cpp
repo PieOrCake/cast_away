@@ -1,7 +1,7 @@
 #include "IconManager.h"
 
 #include <windows.h>
-#include <wininet.h>
+#include "Http.h"
 #include <fstream>
 #include <sstream>
 #include <algorithm>
@@ -57,27 +57,9 @@ std::string IconManager::GetIconFilePath(uint32_t id) {
 }
 
 bool IconManager::DownloadToFile(const std::string& url, const std::string& filePath) {
-    HINTERNET hInternet = InternetOpenA("CastAway/1.0", INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0);
-    if (!hInternet) return false;
-
-    HINTERNET hUrl = InternetOpenUrlA(hInternet, url.c_str(), NULL, 0,
-        INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE | INTERNET_FLAG_SECURE, 0);
-    if (!hUrl) {
-        InternetCloseHandle(hInternet);
-        return false;
-    }
-
-    std::vector<char> buffer;
-    char chunk[4096];
-    DWORD bytesRead = 0;
-    while (InternetReadFile(hUrl, chunk, sizeof(chunk), &bytesRead) && bytesRead > 0) {
-        buffer.insert(buffer.end(), chunk, chunk + bytesRead);
-    }
-
-    InternetCloseHandle(hUrl);
-    InternetCloseHandle(hInternet);
-
-    if (buffer.empty()) return false;
+    const Http::Response resp = Http::Get(url);
+    if (!resp.Ok()) return false;
+    const std::string& buffer = resp.body;
 
     // Verify image magic bytes (PNG or JPEG)
     bool isPng = (buffer.size() >= 8 && buffer[0] == (char)0x89 && buffer[1] == 'P' && buffer[2] == 'N' && buffer[3] == 'G');

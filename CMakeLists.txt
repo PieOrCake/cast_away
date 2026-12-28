@@ -40,6 +40,8 @@ set(SOURCES
     src/FishRarity.cpp
     src/FishBonus.cpp
     src/FishTank.cpp
+    src/FishingRegions.cpp
+    src/Http.cpp
     src/HoleLocations.cpp
     src/TileCache.cpp
     src/MapPanel.cpp

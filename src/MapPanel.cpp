@@ -1,8 +1,9 @@
 #include "MapPanel.h"
 #include "IconManager.h"
 #include "HoleLocations.h"
+#include "FishingRegions.h"
+#include "Http.h"
 #include <windows.h>
-#include <wininet.h>
 #include <fstream>
 #include <filesystem>
 #include <sstream>
@@ -12,6 +13,7 @@
 #include <unordered_set>
 #include <algorithm>
 #include <chrono>
+#include <ctime>
 #include <nlohmann/json.hpp>
 
 using json = nlohmann::json;
@@ -19,63 +21,6 @@ using json = nlohmann::json;
 // ---------------------------------------------------------------------------
 // Static helpers
 // ---------------------------------------------------------------------------
-
-// Core-Tyria region → mapIds. Only regions that span multiple maps need an
-// entry; everything else uses the single mapId from HOLE_TABLE directly.
-namespace {
-    struct RegionMaps { const char* name; const uint32_t* ids; int count; };
-    static const uint32_t KRYTA_MAPS[]    = { 15, 17, 19, 20, 21, 50 }; // Queensdale, Harathi, Kessex, Gendarran, Bloodtide, Lion's Arch
-    static const uint32_t ASCALON_MAPS[]  = { 25, 27, 28, 29, 30, 31, 32 };
-    static const uint32_t SHIVERPEAK_MAPS[]= { 23, 24, 26, 27, 28, 30, 31, 32 }; // Wayfarer/Snowden/etc — overlap is fine, best-match wins
-    static const uint32_t MAGUUMA_MAPS[]  = { 34, 35, 39, 53, 54, 873 };
-    static const uint32_t ORR_MAPS[]      = { 50, 51, 62, 65 };
-    static const uint32_t CASTORA_MAPS[]  = { 1593, 1595, 1622 }; // Starlit Weald, Shipwreck Strand, Eternity's Garden
-    static const RegionMaps REGION_MAPS[] = {
-        { "Kryta",                KRYTA_MAPS,     6 },
-        { "Ascalon",              ASCALON_MAPS,   7 },
-        { "Shiverpeak Mountains", SHIVERPEAK_MAPS,8 },
-        { "Maguuma Jungle",       MAGUUMA_MAPS,   6 },
-        { "Ruins of Orr",         ORR_MAPS,       4 },
-        { "Castora",              CASTORA_MAPS,   3 },
-    };
-
-    // Returns true if mapId belongs to the named region (multi-map regions only).
-    bool IsMapInRegionMulti(uint32_t mapId, const char* region) {
-        if (!region) return false;
-        for (const auto& r : REGION_MAPS) {
-            if (strcmp(r.name, region) != 0) continue;
-            for (int i = 0; i < r.count; ++i)
-                if (r.ids[i] == mapId) return true;
-            return false;
-        }
-        return false;
-    }
-
-    // Returns the mapId within `region` that has the most holes matching `want`,
-    // or 0 if the region is not multi-map. `fallback` is returned when the region
-    // is known but no map has any matching hole.
-    uint32_t BestMapForRegion(const char* region, HoleWater want, uint32_t fallback) {
-        if (!region) return 0;
-        const RegionMaps* rm = nullptr;
-        for (const auto& r : REGION_MAPS) {
-            if (strcmp(r.name, region) == 0) { rm = &r; break; }
-        }
-        if (!rm) return 0;
-        uint32_t bestId = fallback;
-        int      bestCount = 0;
-        for (int i = 0; i < rm->count; ++i) {
-            uint32_t mid = rm->ids[i];
-            int cnt = 0;
-            for (int j = 0; j < HOLE_LOCATION_COUNT; ++j) {
-                const HoleLocation& h = HOLE_LOCATION_TABLE[j];
-                if (h.mapId != mid) continue;
-                if (want == HoleWater::Any || h.water == want) ++cnt;
-            }
-            if (cnt > bestCount) { bestCount = cnt; bestId = mid; }
-        }
-        return bestId;
-    }
-}
 
 static void CopyToClipboard(const std::string& text) {
     if (!OpenClipboard(nullptr)) return;
@@ -92,29 +37,6 @@ static void CopyToClipboard(const std::string& text) {
         }
     }
     CloseClipboard();
-}
-
-static std::string HttpGet(const std::string& url) {
-    HINTERNET hInet = InternetOpenA("CastAway/1.0", INTERNET_OPEN_TYPE_PRECONFIG,
-                                    nullptr, nullptr, 0);
-    if (!hInet) return {};
-
-    HINTERNET hConn = InternetOpenUrlA(hInet, url.c_str(), nullptr, 0,
-                                       INTERNET_FLAG_SECURE |
-                                       INTERNET_FLAG_RELOAD |
-                                       INTERNET_FLAG_NO_CACHE_WRITE, 0);
-    std::string result;
-    if (hConn) {
-        char buf[4096];
-        DWORD read = 0;
-        while (InternetReadFile(hConn, buf, sizeof(buf), &read) && read > 0) {
-            result.append(buf, read);
-            read = 0;
-        }
-        InternetCloseHandle(hConn);
-    }
-    InternetCloseHandle(hInet);
-    return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -487,21 +409,10 @@ void MapPanel::Render(int selectedFishIdx, int mumbleMapId, float game_x, float 
     if (selectedFishIdx != m_lastSelectedFish) {
         m_lastSelectedFish = selectedFishIdx;
         if (selectedFishIdx >= 0 && selectedFishIdx < FISH_COUNT) {
-            // Match the fish's region (Fish.map) against HOLE_TABLE.map. Using fishIds
-            // would only catch the 8 fish each HOLE_TABLE entry happens to list, missing
-            // the other 6–13 fish per region.
+            // Show the map in the fish's region with the most matching holes. Fish that
+            // are not tied to a region ("World", "Saltwater") leave the view as it is.
             const Fish& fish = FISH_TABLE[selectedFishIdx];
-            for (int i = 0; i < HOLE_COUNT; ++i) {
-                const FishingHole& hole = HOLE_TABLE[i];
-                if (!fish.map || !hole.map || strcmp(fish.map, hole.map) != 0) continue;
-
-                // For multi-map regions (e.g. "Kryta"), pick the map that has
-                // the most holes matching this fish's holeType, falling back
-                // to HOLE_TABLE's nominal map.
-                uint32_t chosenMapId = hole.mapId;
-                uint32_t better = BestMapForRegion(fish.map, fish.holeType, hole.mapId);
-                if (better != 0) chosenMapId = better;
-
+            if (const uint32_t chosenMapId = BestMapForRegion(fish.map, fish.holeType)) {
                 m_lastMapId      = chosenMapId;
                 m_prefetched     = false;
                 m_lastPrefetchZ  = -1;
@@ -524,8 +435,7 @@ void MapPanel::Render(int selectedFishIdx, int mumbleMapId, float game_x, float 
                             if (m_api) m_api->Log(LOGL_DEBUG, "CastAway",
                                 "[Map] Centre on player (already on fish map)");
                         } else {
-                            // Pick an actual matching hole on chosenMapId (which may
-                            // differ from hole.mapId when the region was redirected).
+                            // Pick an actual matching hole on chosenMapId.
                             float pickX = 0.f, pickZ = 0.f;
                             bool  havePick = false;
                             for (int j = 0; j < HOLE_LOCATION_COUNT; ++j) {
@@ -555,11 +465,10 @@ void MapPanel::Render(int selectedFishIdx, int mumbleMapId, float game_x, float 
                     } else {
                         char msg[128];
                         snprintf(msg, sizeof(msg),
-                            "[Map] No bounds for map %u — cannot centre (bounds not yet fetched?)", hole.mapId);
+                            "[Map] No bounds for map %u — cannot centre (bounds not yet fetched?)", chosenMapId);
                         if (m_api) m_api->Log(LOGL_WARNING, "CastAway", msg);
                     }
                 }
-                break;
             }
         }
     }
@@ -633,9 +542,11 @@ bool MapPanel::FetchBoundsForMap(uint32_t mapId) {
     snprintf(msg, sizeof(msg), "[Map] FetchBounds: GET %s", url.c_str());
     if (m_api) m_api->Log(LOGL_DEBUG, "CastAway", msg);
 
-    std::string body = HttpGet(url);
-    if (body.empty()) {
-        snprintf(msg, sizeof(msg), "[Map] FetchBounds: empty response for map %u", mapId);
+    const Http::Response resp = Http::Get(url);
+    const std::string&   body = resp.body;
+    if (Http::IsStopped()) return false;
+    if (!resp.Ok()) {
+        snprintf(msg, sizeof(msg), "[Map] FetchBounds: no data for map %u", mapId);
         if (m_api) m_api->Log(LOGL_WARNING, "CastAway", msg);
         return false;
     }
@@ -684,6 +595,9 @@ void MapPanel::FetchAllMapBounds() {
     std::unordered_set<uint32_t> ids;
     for (int i = 0; i < HOLE_LOCATION_COUNT; ++i)
         ids.insert(HOLE_LOCATION_TABLE[i].mapId);
+    // Newer maps have no hole positions yet but still need bounds for centring
+    // and the player marker.
+    for (uint32_t id : GetAllFishingMaps()) ids.insert(id);
 
     char msg[128];
     snprintf(msg, sizeof(msg), "[Map] FetchAllMapBounds: %zu unique map IDs", ids.size());
@@ -691,7 +605,7 @@ void MapPanel::FetchAllMapBounds() {
 
     int fetched = 0, skipped = 0;
     for (uint32_t id : ids) {
-        if (m_shutdownFetch) break;
+        if (m_shutdownFetch || Http::IsStopped()) break;
         {
             std::lock_guard<std::mutex> lk(m_boundsMu);
             if (m_bounds.count(id) && m_bounds[id].valid) { ++skipped; continue; }
@@ -704,9 +618,11 @@ void MapPanel::FetchAllMapBounds() {
     bool needWaypoints;
     {
         std::lock_guard<std::mutex> lk(m_boundsMu);
-        needWaypoints = !m_waypointsFetched;
+        // Refresh weekly so newly released maps show up.
+        const int64_t age = (int64_t)time(nullptr) - m_waypointsFetchedAt;
+        needWaypoints = !m_waypointsFetched || age < 0 || age > 7 * 24 * 3600;
     }
-    if (needWaypoints && !m_shutdownFetch)
+    if (needWaypoints && !m_shutdownFetch && !Http::IsStopped())
         FetchAllWaypoints();
 
     SaveBoundsCache();
@@ -746,8 +662,9 @@ static const std::unordered_set<uint32_t> WORLD_MAP_IDS = {
     // Janthir Wilds
     1550,1554,1574,1575,
     // Visions of Eternity (Castora region):
-    // 1593 Starlit Weald, 1595 Shipwreck Strand, 1622 Eternity's Garden
-    1593,1595,1622,
+    // 1593 Starlit Weald, 1595 Shipwreck Strand, 1622 Eternity's Garden,
+    // 1633 Leyspring Hollows
+    1593,1595,1622,1633,
 };
 
 void MapPanel::FetchAllWaypoints() {
@@ -767,11 +684,13 @@ void MapPanel::FetchAllWaypoints() {
         snprintf(msg, sizeof(msg), "[Map] FetchAllWaypoints floor %d: GET %s", floor, url.c_str());
         if (m_api) m_api->Log(LOGL_INFO, "CastAway", msg);
 
-        std::string body = HttpGet(url);
-        if (body.empty()) {
-            snprintf(msg, sizeof(msg), "[Map] FetchAllWaypoints floor %d: empty response", floor);
+        const Http::Response resp = Http::Get(url);
+        const std::string&   body = resp.body;
+        if (!resp.Ok()) {
+            // Keep whatever is cached; the next launch tries again.
+            snprintf(msg, sizeof(msg), "[Map] FetchAllWaypoints floor %d: no data", floor);
             if (m_api) m_api->Log(LOGL_WARNING, "CastAway", msg);
-            continue;
+            return;
         }
 
         try {
@@ -858,28 +777,16 @@ void MapPanel::FetchAllWaypoints() {
             snprintf(msg, sizeof(msg), "[Map] FetchAllWaypoints floor %d: %d waypoints across %d maps", floor, totalWp, totalMaps);
             if (m_api) m_api->Log(LOGL_INFO, "CastAway", msg);
 
-            // Diagnostic: log the waypoint count for each fishing-hole map specifically.
-            std::unordered_set<uint32_t> seen;
-            for (int hi = 0; hi < HOLE_COUNT; ++hi) {
-                uint32_t hmap = HOLE_TABLE[hi].mapId;
-                if (hmap == 0 || !seen.insert(hmap).second) continue;
-                auto it = result.find(hmap);
-                int n = (it == result.end()) ? -1 : (int)it->second.size();
-                snprintf(msg, sizeof(msg),
-                    "[Map]   floor %d hole-map %u: %s%d waypoints",
-                    floor, hmap, n < 0 ? "(not found in this floor) " : "", n < 0 ? 0 : n);
-                if (m_api) m_api->Log(LOGL_DEBUG, "CastAway", msg);
-            }
         } catch (const std::exception& e) {
             snprintf(msg, sizeof(msg), "[Map] FetchAllWaypoints floor %d parse error: %s", floor, e.what());
             if (m_api) m_api->Log(LOGL_WARNING, "CastAway", msg);
-        } catch (...) {
-            if (m_api) m_api->Log(LOGL_WARNING, "CastAway", "[Map] FetchAllWaypoints: unknown parse error");
+            return;
         }
     }
 
     {
         std::lock_guard<std::mutex> lk(m_boundsMu);
+        m_waypointsFetchedAt = (int64_t)time(nullptr);
         m_waypoints        = std::move(result);
         m_regionLabels     = std::move(regionLabels);
         m_mapLabels        = std::move(mapLabels);
@@ -1126,6 +1033,7 @@ void MapPanel::LoadWaypointsCache() {
                 if (!l.name.empty()) m_sectorLabels.push_back(std::move(l));
             }
         }
+        m_waypointsFetchedAt = j.value("fetched_at", (int64_t)0);
         if (total > 0) m_waypointsFetched = true;
         char msg[160];
         snprintf(msg, sizeof(msg),
@@ -1148,7 +1056,8 @@ void MapPanel::SaveWaypointsCache() {
                                {"x", w.cont_x}, {"y", w.cont_y}});
             wpRoot[std::to_string(mapId)] = arr;
         }
-        j["waypoints"] = wpRoot;
+        j["waypoints"]  = wpRoot;
+        j["fetched_at"] = m_waypointsFetchedAt;
 
         json regs = json::array();
         for (auto& l : m_regionLabels)
@@ -1170,14 +1079,4 @@ void MapPanel::SaveWaypointsCache() {
         std::ofstream f(path);
         f << j.dump(2);
     } catch (...) {}
-}
-
-bool MapPanel::IsMapInRegion(uint32_t mapId, const char* region) {
-    if (!region || mapId == 0) return false;
-    if (IsMapInRegionMulti(mapId, region)) return true;
-    for (int i = 0; i < HOLE_COUNT; ++i) {
-        const FishingHole& h = HOLE_TABLE[i];
-        if (h.map && strcmp(h.map, region) == 0 && h.mapId == mapId) return true;
-    }
-    return false;
 }
